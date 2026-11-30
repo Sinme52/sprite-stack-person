@@ -55,6 +55,7 @@ Sprite Stacking では、立体を高さごとの輪切りの絵にして、下�
 | `pose` | `stand-open` | ポーズ。ファイル、このスキルの `poses/` の名前（`stand-open`：腕を下ろして少し開く、`aim-forward`：両腕を前へ伸ばす）、pose-doll の既定のポーズの名前 |
 | `extra` | — | すべての向きの絵に足す言葉（持ち物を描かせない、など。ポーズと食い違わないこと） |
 | `back_note` | — | 後ろの絵だけに足す言葉 |
+| `quality` | `low` | 画像生成の品質（`low`、`medium`、`high`）。コマンドの `--quality` でも変えられる |
 | `build` | 下の表 | 組み立ての調整 |
 
 ポーズは、腕と体の間にすき間がある姿がよい。腕が体に付いていると、腕と体が 1 枚の板になる。
@@ -65,7 +66,10 @@ Sprite Stacking では、立体を高さごとの輪切りの絵にして、下�
 python3 $SKILL/scripts/make_views.py firefighter.json
 ```
 
-`sprite-stack-out/firefighter/` に、次の絵ができる。1 人あたり、画像を 7 枚生成する（品質 medium）。数分かかる。
+`sprite-stack-out/firefighter/` に、次の絵ができる。1 人あたり、画像を 7 枚生成する（既定は品質 low）。2 分ほどかかる。
+
+絵は 20 ボクセルほどの幅に縮めて使うだけなので、品質は low で足りる（medium と比べて、立体の形はほぼ同じだった）。
+費用の大半は、手本として渡す入力の画像で、品質を上げても下げても変わらない。色がまだらで気になるときだけ、`--quality medium`（または設定の `quality`）にする。
 
 - `ref.png`：前からの立ち絵（`ref` を渡したときは、その写し）
 - `front.png`：ポーズを取った姿を、前から

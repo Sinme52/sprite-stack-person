@@ -16,6 +16,8 @@ DEFAULTS = {
     'ref': None,                  # optional ready-made front picture of the character (skips generating it)
     'extra': '',                  # extra words for every view (must agree with the pose)
     'back_note': '',              # extra words for the back view only
+    'quality': 'low',             # image quality for every generated picture: low | medium | high. The pictures are only
+                                  # used to build voxels about 20 wide, so low is enough; most of the cost is the input images anyway
     'build': {
         'grid': [40, 32, 64],     # voxel box: depth (front-back) x width (left-right) x height (layers)
         'height': 50,             # how many layers tall the figure is

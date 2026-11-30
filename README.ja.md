@@ -44,9 +44,9 @@ Claude に「若い消防士を Sprite Stacking のキャラにして」のよ�
    }
    ```
 
-   自分の絵から始めるときは、`description` の代わりに `"ref": "picture.png"` を書きます。ほかの項目（`style`、`style_image`、`pose`、`extra`、`back_note`、組み立ての調整の `build`）は [SKILL.md](sprite-stack-person/SKILL.md) にあります。
+   自分の絵から始めるときは、`description` の代わりに `"ref": "picture.png"` を書きます。ほかの項目（`style`、`style_image`、`pose`、`extra`、`back_note`、`quality`、組み立ての調整の `build`）は [SKILL.md](sprite-stack-person/SKILL.md) にあります。
 
-2. 絵を作ります（1 人あたり 7 枚、品質 medium）。
+2. 絵を作ります（1 人あたり 7 枚。既定は品質 low。色がまだらで気になるときは `--quality medium` を足します）。
 
    ```bash
    python3 sprite-stack-person/scripts/make_views.py firefighter.json

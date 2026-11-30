@@ -44,9 +44,9 @@ Ask Claude, for example: "Make a sprite-stacking character of a young firefighte
    }
    ```
 
-   Use `"ref": "picture.png"` instead of `description` to start from your own front picture. Other fields: `style`, `style_image`, `pose`, `extra`, `back_note`, and `build` (the voxel settings). See [SKILL.md](sprite-stack-person/SKILL.md).
+   Use `"ref": "picture.png"` instead of `description` to start from your own front picture. Other fields: `style`, `style_image`, `pose`, `extra`, `back_note`, `quality`, and `build` (the voxel settings). See [SKILL.md](sprite-stack-person/SKILL.md).
 
-2. Draw the pictures (7 images per character, medium quality):
+2. Draw the pictures (7 images per character, low quality by default; add `--quality medium` if colors look blotchy):
 
    ```bash
    python3 sprite-stack-person/scripts/make_views.py firefighter.json

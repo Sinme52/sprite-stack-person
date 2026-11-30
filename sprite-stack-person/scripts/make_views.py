@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the pictures a sprite-stack person is built from, with pose-doll and gpt-image.
 
-  python3 make_views.py character.json [--redo ref,front,side,back,front_depth,back_depth,doll]
+  python3 make_views.py character.json [--redo ref,front,side,back,front_depth,back_depth,doll] [--quality low|medium|high]
 
 Writes into ./sprite-stack-out/<name>/ (SPRITE_STACK_OUT changes the root):
   ref.png          the character standing, seen from the front (drawn from "description", or copied from "ref")
@@ -15,7 +15,8 @@ Writes into ./sprite-stack-out/<name>/ (SPRITE_STACK_OUT changes the root):
   doll/            the pose with this head count, the mannequin's depth from front and back, and rays.json
                    (where each line of sight passes through the mannequin: used to open the gap between arms and chest)
 Pictures that already exist are kept; --redo names the ones to make again.
-About 7 images are generated per character (ref 1, front 1, side 1, back 2, depth 2).
+About 7 images are generated per character (ref 1, front 1, side 1, back 2, depth 2), at the quality
+of the character file's "quality" (default low) or --quality.
 """
 import json, os, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -47,9 +48,12 @@ Task: draw the character from IMAGE 1 seen from behind, in the pose of IMAGE 2, 
 Plain, even lighting, no ground, no shadow. Output a single full-body character, fully transparent background, no text, no frame, no mannequin."""
 
 
+QUALITY = 'low'   # set from the character file or --quality
+
+
 def gpt(args, d, name):
     """Run the gpt-image skill; return the written files (in d/tmp)."""
-    out = C.run([sys.executable, C.gpt_image_script(), *args, '--out-dir', d / 'tmp', '--name', name])
+    out = C.run([sys.executable, C.gpt_image_script(), *args, '--quality', QUALITY, '--out-dir', d / 'tmp', '--name', name])
     return json.loads(out)['files']
 
 
@@ -81,7 +85,7 @@ def render_doll(cfg, d, pose):
 def pose_view(cfg, d, pose, view, az):
     PD = C.pose_doll_dir()
     cmd = [sys.executable, PD / 'scripts' / 'pose2image.py', '--character', d / 'ref.png', '--pose', pose, '--azimuth', az, '--elevation', 0,
-           '--heads', cfg['heads'], '--size', SIZE, '--background', 'transparent', '--extra', KEEP + cfg['extra'], '--out-dir', d / 'tmp', '--name', view]
+           '--heads', cfg['heads'], '--size', SIZE, '--background', 'transparent', '--extra', KEEP + cfg['extra'], '--quality', QUALITY, '--out-dir', d / 'tmp', '--name', view]
     if view != 'front': cmd += ['--consistency', d / 'front.png']
     C.run(cmd)
     shutil.copy(d / 'tmp' / f'{view}.png', d / f'{view}.png'); return 'ok'
@@ -125,6 +129,8 @@ def main():
     if not args: sys.exit(__doc__)
     redo = set(sys.argv[sys.argv.index('--redo') + 1].split(',')) if '--redo' in sys.argv else set()
     cfg = C.load_config(args[0]); d = C.work(cfg)
+    global QUALITY
+    QUALITY = sys.argv[sys.argv.index('--quality') + 1] if '--quality' in sys.argv else cfg['quality']
     need = lambda k, f: k in redo or not (d / f).exists()
     log = lambda *a: print(cfg['name'], *a, flush=True)
     pose = C.pose_file(cfg, d)
