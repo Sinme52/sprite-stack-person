@@ -23,7 +23,7 @@ This only works when all pictures show the same figure at the same height, width
 ## Install
 
 1. Install the [gpt-image](https://github.com/Sinme52/gpt-image) and [pose-doll](https://github.com/Sinme52/pose-doll) skills, and set up pose-doll's renderer as its README says.
-2. Copy the `sprite-stack-person` folder of this repository into your skills folder, for example `~/.claude/skills/sprite-stack-person`.
+2. Copy the `sprite-stack-person` folder of this repository into your skills folder, for example `~/.claude/skills/sprite-stack-person`. Or download [`sprite-stack-person.zip`](sprite-stack-person.zip) (the same folder, zipped) and unzip it there.
 3. You also need Python 3 with Pillow and numpy, and an OpenAI API key for gpt-image.
 
 The skill finds the other two skills in `~/.claude/skills/`. If they are elsewhere, set `POSE_DOLL` (the pose-doll folder) and `GPT_IMAGE_SCRIPT` (the path of `gpt_image.py`).

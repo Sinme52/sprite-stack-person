@@ -23,7 +23,7 @@
 ## 入れ方
 
 1. [gpt-image](https://github.com/Sinme52/gpt-image) と [pose-doll](https://github.com/Sinme52/pose-doll) のスキルを入れ、pose-doll の README のとおりに描画の準備をします。
-2. このリポジトリの `sprite-stack-person` フォルダを、スキルのフォルダ（例：`~/.claude/skills/sprite-stack-person`）に写します。
+2. このリポジトリの `sprite-stack-person` フォルダを、スキルのフォルダ（例：`~/.claude/skills/sprite-stack-person`）に写します。同じフォルダを zip にした [`sprite-stack-person.zip`](sprite-stack-person.zip) を落として、そこに展開してもかまいません。
 3. Python 3（Pillow と numpy）と、gpt-image 用の OpenAI の API キーも要ります。
 
 ほかの 2 つのスキルは `~/.claude/skills/` から探します。別の場所にあるときは、`POSE_DOLL`（pose-doll のフォルダ）と `GPT_IMAGE_SCRIPT`（`gpt_image.py` の場所）で指定します。
