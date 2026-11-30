@@ -1,0 +1,7 @@
+{
+  "name": "guard",
+  "description": "a security guard in a navy blue uniform jacket and cap, grey trousers and black shoes, short black hair",
+  "heads": 3.5,
+  "pose": "aim-forward",
+  "extra": "The hands are EMPTY: no gun, no object at all, only the two fists together in front of the chest."
+}

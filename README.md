@@ -1,0 +1,82 @@
+# sprite-stack-person
+
+[日本語](README.ja.md)
+
+A Claude skill that turns a character — a text description or one picture — into a voxel figure for **sprite stacking** (drawing a model as a pile of horizontal slices, each shifted up a little, so it can turn smoothly in any direction without a 3D model).
+
+![From left: the standing reference, the posed front, right side and back views, the front and back depth maps, and the voxel figure seen from 8 directions](docs/example-firefighter.jpg)
+
+## How it works
+
+Each pixel of the front picture becomes a rod through the figure, from front to back.
+
+- The rod's front end comes from the front depth map, its back end from the back depth map.
+- The outline of the side picture fixes where each part sits front-to-back.
+- The front half is colored from the front picture, the back half from the back picture, the inside from the side picture.
+- When the arms are held in front of the body, a 3D mannequin's lines of sight keep a gap between arm and chest.
+
+This only works when all pictures show the same figure at the same height, width and pose. So the skill:
+
+- draws every view with the [pose-doll](https://github.com/Sinme52/pose-doll) skill (the same mannequin pose from each side), and
+- draws the back view inside the mirrored outline of the front view, then keeps the better of two by outline match.
+
+## Install
+
+1. Install the [gpt-image](https://github.com/Sinme52/gpt-image) and [pose-doll](https://github.com/Sinme52/pose-doll) skills, and set up pose-doll's renderer as its README says.
+2. Copy the `sprite-stack-person` folder of this repository into your skills folder, for example `~/.claude/skills/sprite-stack-person`.
+3. You also need Python 3 with Pillow and numpy, and an OpenAI API key for gpt-image.
+
+The skill finds the other two skills in `~/.claude/skills/`. If they are elsewhere, set `POSE_DOLL` (the pose-doll folder) and `GPT_IMAGE_SCRIPT` (the path of `gpt_image.py`).
+
+It needs a machine that can run a headless browser, so it works in Claude Code (local or cloud), not in a claude.ai chat.
+
+## Use
+
+Ask Claude, for example: "Make a sprite-stacking character of a young firefighter". Or run the steps yourself.
+
+1. Write a character file, `firefighter.json`:
+
+   ```json
+   {
+     "name": "firefighter",
+     "description": "a young firefighter in a red jacket with two yellow reflective stripes, dark grey trousers, black boots, a red helmet and short brown hair",
+     "heads": 3.5
+   }
+   ```
+
+   Use `"ref": "picture.png"` instead of `description` to start from your own front picture. Other fields: `style`, `style_image`, `pose`, `extra`, `back_note`, and `build` (the voxel settings). See [SKILL.md](sprite-stack-person/SKILL.md).
+
+2. Draw the pictures (7 images per character, medium quality):
+
+   ```bash
+   python3 sprite-stack-person/scripts/make_views.py firefighter.json
+   ```
+
+3. Look at them. Redraw any that went wrong, for example `--redo side,back`.
+
+4. Build the voxels:
+
+   ```bash
+   python3 sprite-stack-person/scripts/build_voxels.py firefighter.json
+   ```
+
+Everything goes into `./sprite-stack-out/<name>/`:
+
+| File | What it is |
+|---|---|
+| `slices.png` | The slices side by side, bottom layer first: the sprite-stacking sheet |
+| `model.json` | The voxels, palette, and where the hands, shoulders and legs are |
+| `views.png`, `turntable.png` | Front / side / top, and the stack drawn from 8 directions, to check the result |
+| `front.png`, `side.png`, `back.png`, `*_depth.png`, `doll/` | The pictures it was built from |
+
+In `slices.png`, each slice is seen from above: columns are left-right as seen from the front, rows are front-back with the **front at the bottom**. Drawn unrotated, the figure faces down the screen.
+
+## Limits
+
+- Made for standing humanoids. Crawling or long, low creatures need a different setup.
+- One pose per model. For walking, shift the leg layers (`leg`, `split` in `model.json`) in your game.
+- Image generation varies from run to run, and back depth maps are the least reliable. Always look at the pictures and the previews.
+
+## License
+
+MIT

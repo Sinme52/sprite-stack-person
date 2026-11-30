@@ -1,0 +1,138 @@
+---
+name: sprite-stack-person
+description: 人物キャラクタを、Sprite Stacking（輪切りの絵を少しずつずらして積み、立体に見せる描き方）用のボクセル人形にする。文章の説明か 1 枚の絵から、pose-doll スキルと gpt-image スキルで「前・右横・後ろの絵と、前後の深度」をそろえて描き、それを組み立てて、輪切りの絵（slices.png）とボクセルのデータ（model.json）を書き出す。「Sprite Stacking のキャラを作って」「スプライトスタックの人物」「ボクセルの人物を絵から作って」「輪切りの絵にして」「この人を 2.5D のゲームに出したい」と言われたら使う。Use this skill to turn a character (a text description or one picture) into a voxel figure for sprite stacking: it draws matched front / side / back views and depth maps with the pose-doll and gpt-image skills, builds voxels from them, and writes a slice sheet (slices.png) and voxel data (model.json).
+---
+
+# sprite-stack-person：人物を Sprite Stacking 用のボクセルにする
+
+Sprite Stacking では、立体を高さごとの輪切りの絵にして、下から順に少しずつずらして重ねて描く。
+3D モデルが無くても、どの向きにも滑らかに回せる。このスキルは、人物の輪切りの絵を、絵から作る。
+
+考え方：前の絵の 1 画素は、人物を前から後ろへ貫く 1 本の棒になる。
+
+- 棒の前の端は前の深度、後ろの端は後ろの深度から決める。
+- 右横の絵の輪郭で、それぞれの部分の前後の位置を決める。
+- 前半分の色は前の絵、後ろ半分の色は後ろの絵、中は横の絵から取る。
+- 腕を体の前に出す姿では、ポーズ人形の視線で、腕と胸のすき間を空ける。
+
+4 枚の絵の背丈・幅・ポーズがそろっていないと、立体は崩れる。そこで、ポーズ人形（pose-doll）で同じポーズに描かせる。
+後ろの絵は、前の絵の輪郭を左右反転して渡し、その中に収めて描かせる。
+
+## 置き場所と準備
+
+- 以下の `$SKILL` は、この SKILL.md があるフォルダ。スクリプトはすべて `$SKILL/scripts/` にある。
+- **出力は作業ディレクトリ側に作る。** スキルのフォルダには書き込まない。
+  - 1 人ごとに `./sprite-stack-out/<名前>/`（環境変数 `SPRITE_STACK_OUT` で変更可）。
+- 必要なもの：
+  - **pose-doll スキル**と **gpt-image スキル**。どちらも同じように見つける（`~/.claude/skills/` など）。見つからないときは `POSE_DOLL`（pose-doll のフォルダ）と `GPT_IMAGE_SCRIPT`（`gpt_image.py` の場所）で指定する。
+  - pose-doll の準備（Node.js と、描画用の Playwright・Chromium）。pose-doll の SKILL.md のとおりに入れる。
+  - OpenAI の API キー（gpt-image スキルの決まりのとおり）。
+  - Python 3、Pillow、numpy。
+- **描画できない環境**（ブラウザが動かない claude.ai のチャットなど）では使えない。Claude Code での利用を案内する。
+
+## 手順
+
+### 1. キャラの設定ファイルを作る
+
+作業ディレクトリに `<名前>.json` を書く。必要なのは `name` と、`description`（説明）か `ref`（絵）のどちらか。
+
+```json
+{
+  "name": "firefighter",
+  "description": "a young firefighter in a red jacket with two yellow reflective stripes, dark grey trousers, black boots, a red helmet and short brown hair",
+  "heads": 3.5
+}
+```
+
+| 項目 | 既定 | 意味 |
+|---|---|---|
+| `name` | （必須） | 出力のフォルダ名 |
+| `description` | — | 人物の見た目（英語がよい）。`ref` が無ければ、これから立ち絵を描く |
+| `ref` | — | 人物の前からの立ち絵（あれば描かずに使う）。腕を体から少し離して立つ絵がよい |
+| `style` | 太めの体つき、平らな色のゲームキャラ | 画風の言葉 |
+| `style_image` | — | 画風の手本の絵（`description` と一緒に渡す） |
+| `heads` | 3.5 | 頭身（3〜4 はちびキャラ、7〜8 は写実的） |
+| `pose` | `stand-open` | ポーズ。ファイル、このスキルの `poses/` の名前（`stand-open`：腕を下ろして少し開く、`aim-forward`：両腕を前へ伸ばす）、pose-doll の既定のポーズの名前 |
+| `extra` | — | すべての向きの絵に足す言葉（持ち物を描かせない、など。ポーズと食い違わないこと） |
+| `back_note` | — | 後ろの絵だけに足す言葉 |
+| `build` | 下の表 | 組み立ての調整 |
+
+ポーズは、腕と体の間にすき間がある姿がよい。腕が体に付いていると、腕と体が 1 枚の板になる。
+
+### 2. 絵を作る
+
+```bash
+python3 $SKILL/scripts/make_views.py firefighter.json
+```
+
+`sprite-stack-out/firefighter/` に、次の絵ができる。1 人あたり、画像を 7 枚生成する（品質 medium）。数分かかる。
+
+- `ref.png`：前からの立ち絵（`ref` を渡したときは、その写し）
+- `front.png`：ポーズを取った姿を、前から
+- `side.png`：同じ姿を、人物の右横から（前が右）
+- `back.png`：同じ姿を、後ろから。前の輪郭に収めて描かせたものを 2 枚作り、輪郭がよく合うほうを残す（IoU を表示する）
+- `front_depth.png`、`back_depth.png`：深度（白いほど手前）。同じ向きの人形の深度を手本に添える
+- `doll/`：人形のポーズ、人形の深度、視線の範囲（`rays.json`）
+
+できている絵は作り直さない。作り直すときは `--redo side,back` のように名前を渡す。
+
+### 3. 絵を確かめる（必ず見る）
+
+Read で、5 枚の絵を見る。次のどれかがあれば、その絵を `--redo` で作り直す。
+
+- 前・横・後ろで、別人に見える（服、髪、色、持ち物が違う）。
+- 横の絵が、右横から見た姿になっていない（顔が右を向いていない）。
+- 後ろの絵の輪郭の IoU が 0.9 より低い。または、前の絵には無い物（顔、胸の前の手）が描かれている。
+- 深度が、白いほど手前になっていない。または、輪郭が絵とずれている。
+
+### 4. 組み立てる
+
+```bash
+python3 $SKILL/scripts/build_voxels.py firefighter.json
+```
+
+同じフォルダに、次のものを書き出す。
+
+- `model.json`：ボクセルのデータ（下の「データの形」）
+- `slices.png`：輪切りの絵を、下の層から順に横へ並べたもの（Sprite Stacking の素材）
+- `views.png`：前・右横・上から見た形（確かめる用）
+- `turntable.png`：輪切りを積んで、8 つの向きから描いたもの（確かめる用）
+
+### 5. 見て直す
+
+`views.png` と `turntable.png` を Read で見る。気になる所は、設定ファイルの `build` を直して、もう一度組み立てる（絵は作り直さなくてよい）。
+
+| 項目 | 既定 | こうなったら |
+|---|---|---|
+| `grid` | `[40, 32, 64]` | ボクセルの枠（前後、左右、高さ）。ゲームの枠に合わせる |
+| `height` | 50 | 背丈（層の数）。高くすると細かく、幅も広くなる |
+| `tmin`、`tmax` | 1.5、7.0 | 薄すぎる → `tmax` を上げる。厚すぎる → 下げる |
+| `recess` | 1.0 | 顔が頭巾や帽子の奥に沈んで見えない → 小さくする |
+| `round` | 0.35 | 腕や体が板のよう → 小さくする（断面が丸くなる）。0 で切る |
+| `loose` | true | 体の横の腕や持ち物の前後がずれる → false で、横の絵の輪郭に合わせる |
+| `colors` | 40 | 色の数 |
+| `glow` | `none` | 光らせる所：`eyes`（赤い目）、`eyes_y`（黄色い目）、`lava`（橙の割れ目）、`lamp`（上のほうの暖かい光。ランタンなど） |
+| `squeeze` | true | 枠より幅の広い人物を、枠に収まるよう細く（前後も）する |
+
+## データの形（model.json）
+
+```text
+w, h, l     枠の大きさ：前後（x）、左右（y）、高さ（z、0 が足もと）
+pal         色の一覧 [r, g, b, glow]（glow = 1 は光る所）
+data        base64 のバイト列。z*h*w + y*w + x 番目が、その場所の色（0 は空、n は pal[n-1]）
+            x は大きいほど前、y は大きいほど人物の右手側
+leg, split  左右の脚に分かれている層の数と、左右の境の y（歩くときに脚を前後にずらす用）
+hands       左手・右手の位置 [x, y, z]、hand は両手の間（持ち物を付ける所）
+shoulders   左肩・右肩の位置（背中側）
+lamp        光る所の中心（glow が lamp のとき）
+```
+
+`slices.png` の 1 枚の輪切りは、上から見た絵。列は前から見た左右（人物の右手が左）、行は前後で、**前が下**。
+回さずに描くと、人物は画面の下（手前）を向く。下の層から順に、1 層ごとに上へ少しずらして重ねる。
+
+## 限界
+
+- 立っている人型のための作り方。這う姿や、横に長い生き物は、そのままでは組めない。
+- 1 つのポーズで 1 つの立体。歩く動きは、ゲームで脚の層（`leg`、`split`）を前後にずらして作る。
+- 後ろの深度は、画像生成の出来が不安定。前後の順番を取り違えることがある（横の絵の輪郭で、たいていは補える）。
+- 画像生成の出来は毎回違う。確かめる手順（3 と 5）を飛ばさない。
