@@ -59,7 +59,7 @@ def gpt(args, d, name):
 
 def make_ref(cfg, d):
     if cfg.get('ref'):
-        Image.open(C.rel(cfg, cfg['ref'])).convert('RGBA').save(d / 'ref.png'); return 'copied'
+        Image.open(C.rel(cfg, cfg['ref'])).convert('RGBA').save(d / 'ref.png'); C.clear_hidden(d / 'ref.png'); return 'copied'
     text = (f"Draw this character: {cfg['description']}. About {cfg['heads']} heads tall. Full body, seen from the FRONT, facing the viewer, "
             "standing straight with both arms hanging down a little away from the body, empty hands, feet a little apart. "
             f"{cfg['style']} Orthographic view at chest height, no perspective. Plain, even lighting, no ground, no shadow, crisp clean silhouette, "
@@ -69,7 +69,7 @@ def make_ref(cfg, d):
                      '--size', SIZE, '--background', 'transparent'], d, 'ref')
     else:
         files = gpt(['generate', '--prompt', text, '--size', SIZE, '--background', 'transparent'], d, 'ref')
-    shutil.copy(files[0], d / 'ref.png'); return 'drawn'
+    shutil.copy(files[0], d / 'ref.png'); C.clear_hidden(d / 'ref.png'); return 'drawn'
 
 
 def render_doll(cfg, d, pose):
@@ -88,7 +88,7 @@ def pose_view(cfg, d, pose, view, az):
            '--heads', cfg['heads'], '--size', SIZE, '--background', 'transparent', '--extra', KEEP + cfg['extra'], '--quality', QUALITY, '--out-dir', d / 'tmp', '--name', view]
     if view != 'front': cmd += ['--consistency', d / 'front.png']
     C.run(cmd)
-    shutil.copy(d / 'tmp' / f'{view}.png', d / f'{view}.png'); return 'ok'
+    shutil.copy(d / 'tmp' / f'{view}.png', d / f'{view}.png'); C.clear_hidden(d / f'{view}.png'); return 'ok'
 
 
 def mask(p, flip):
@@ -114,7 +114,7 @@ def outline_back(cfg, d, pose):
     for p in files:
         b = mask(p, False); scores.append((float((f & b).sum() / (f | b).sum()), p))
     best = max(scores)
-    shutil.copy(best[1], d / 'back.png')
+    shutil.copy(best[1], d / 'back.png'); C.clear_hidden(d / 'back.png')
     return 'outline IoU ' + ' / '.join(f'{s:.3f}' for s, _ in scores) + f' -> kept {best[0]:.3f}'
 
 

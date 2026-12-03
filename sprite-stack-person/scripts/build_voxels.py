@@ -14,10 +14,12 @@ Reads ./sprite-stack-out/<name>/{front,back,side,front_depth,back_depth}.png and
 How it works: each pixel of the front picture becomes a rod from the front to the back of the figure.
   - The rod's front end comes from the front depth (white = near), its back end from the back depth.
   - The side picture's outline fixes where each part sits front-to-back (blobs in a row of the front picture are
-    matched to blobs in the same row of the side picture; the nearest in the depth map is the frontmost).
+    matched to blobs in the same row of the side picture; the nearest in the depth map is the frontmost; when the side
+    picture shows more blobs than the front picture, the body keeps the blob nearest the middle).
   - The front half takes its color from the front picture, the back half from the back picture, and the inside from
     the side picture (so an arm reaching forward is not painted with the color of the fist at its tip).
-  - Where the mannequin's lines of sight pass through an arm and then the chest, a gap is kept between them.
+  - Where the mannequin's lines of sight pass through an arm and then the chest, a gap is kept between them
+    (from the shoulders down: the head is left alone).
 Needs Python 3, Pillow, numpy.
 """
 import base64, json, os, sys
@@ -34,6 +36,13 @@ GLOWC = {'eyes': (255, 70, 50), 'eyes_y': (250, 206, 60), 'lava': (255, 136, 36)
 def bbox(mask):
     ys, xs = np.nonzero(mask)
     return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+
+
+def premul(rgba):
+    """RGB times alpha. Generated pictures keep color under transparent pixels (a lantern's glow spreads far into the
+    background): averaging straight RGB would bleed that hidden color into the voxels at the edge of the figure."""
+    a = rgba.astype(np.float32); a[..., :3] *= a[..., 3:4] / 255
+    return a
 
 
 def resample(arr, box, size, mode):
@@ -66,7 +75,8 @@ def blobs(m):
 
 def glow_mask(rgb, kind):
     """Pixels that glow. eyes / eyes_y: the two biggest small red (yellow) spots in the top 35% of the figure.
-    lava: every bright orange-yellow pixel. lamp: the biggest warm bright blob in the top 40% (a lantern's glass)."""
+    lava: every bright orange-yellow pixel. lamp: a lantern's flame (the biggest pale, warm, very bright spot) and the
+    warm light around it; for flat-colored pictures with no such spot, the biggest warm bright blob in the top 40%."""
     H, W = rgb.shape[:2]; r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     fig = rgb[..., 3] > 128; ys = np.nonzero(fig.any(1))[0]
     out = np.zeros((H, W), bool)
@@ -77,12 +87,25 @@ def glow_mask(rgb, kind):
     elif kind == 'lava':
         out = (r > 200) & (g > 90) & (b < 110) & (r - b > 120) & fig
     elif kind == 'lamp':
-        k = 4; s = rgb[::k, ::k]; sf = s[..., 3] > 128
-        m = (s[..., 0] > 190) & (s[..., 1] > 100) & (s[..., 2] < 140) & (s[..., 0] >= s[..., 1]) & sf
-        y0, y1 = np.nonzero(sf.any(1))[0][[0, -1]]; total = m.sum()
-        cand = [c for c in blobs(m) if len(c) < 0.08 * total and (np.mean([p[0] for p in c]) - y0) / max(1, y1 - y0) < 0.4]
-        small = np.zeros(m.shape, bool)
-        for pts in sorted(cand, key=len)[-1:]: small[tuple(zip(*pts))] = True
+        k = 4; s = rgb[::k, ::k]; sf = s[..., 3] > 128; R, G, Bl = s[..., 0], s[..., 1], s[..., 2]
+        y0, y1 = np.nonzero(sf.any(1))[0][[0, -1]]
+        # A flame is the hottest spot: nearly white but still warm (a face, a hand or a yellow coat is never this pale
+        # and bright; a white catchlight in an eye is not warm). Take the biggest such spot, then the warm light around it.
+        hot = (R > 240) & (G > 215) & (R - Bl > 30) & sf
+        cand = [c for c in blobs(hot) if len(c) >= 2]
+        warm = (R > 190) & (G > 100) & (Bl < 200) & (R >= G) & sf
+        small = np.zeros(sf.shape, bool)
+        if cand:
+            core = max(cand, key=len); cy, cx_ = zip(*core)
+            rad = max(3, max(cy) - min(cy), max(cx_) - min(cx_))
+            box = np.zeros(sf.shape, bool); box[max(0, min(cy) - rad):max(cy) + rad + 1, max(0, min(cx_) - rad):max(cx_) + rad + 1] = True
+            small[tuple(zip(*core))] = True
+            for pts in blobs(warm & box):
+                if any(small[p] for p in pts): small[tuple(zip(*pts))] = True
+        else:   # flat colors (pixel-art style pictures): the biggest warm bright blob in the top 40% that is not the coat
+            m = (R > 190) & (G > 100) & (Bl < 140) & (R >= G) & sf; total = m.sum()
+            c2 = [c for c in blobs(m) if len(c) < 0.08 * total and (np.mean([p[0] for p in c]) - y0) / max(1, y1 - y0) < 0.4]
+            for pts in sorted(c2, key=len)[-1:]: small[tuple(zip(*pts))] = True
         out = np.kron(small, np.ones((k, k), bool))[:H, :W]
     return out
 
@@ -105,7 +128,7 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx):
     side = np.array(Image.open(d / 'side.png').convert('RGBA').transpose(Image.FLIP_LEFT_RIGHT))   # seen from the right (front faces right): flip so the front is on the left
     sb = bbox(side[..., 3] > 128)
     nsx = int(round((sb[2] - sb[0]) / (sb[3] - sb[1]) * nz))
-    sa = resample(side, sb, (nsx, nz), 'area'); socc = sa[..., 3] > 110
+    sa = resample(premul(side), sb, (nsx, nz), 'area'); socc = sa[..., 3] > 110
     scol = dict(col=sa[..., :3] / np.maximum(sa[..., 3:4] / 255, 0.05), ok=sa[..., 3] > 60, nsx=nsx)
     legs = np.nonzero(socc[int(nz * 0.85):])[1]; c_leg = legs.mean() if len(legs) else nsx / 2; scol['c_leg'] = c_leg   # the feet are the front-back middle
     tox = lambda k: cx + (c_leg - k)
@@ -120,9 +143,21 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx):
         order = sorted(fr, key=lambda r: -fdn[j, r[0]:r[1]].mean())
         body = max(segs, key=lambda sg: sg[1] - sg[0])
         widest = max(fr, key=lambda r: r[1] - r[0])
-        for n, (i0, i1) in enumerate(order):
+        # Pair front blobs with side spans, frontmost with frontmost. But when the side picture shows more spans than
+        # the front picture shows blobs, and one blob is clearly the body (at least twice as wide as any other), the
+        # body takes the span nearest the front-back middle (where the feet stand) first. Otherwise a lantern held up
+        # beside the head, which stands out in front of the head in the side picture but is missing from (or merged
+        # into) that row of the front picture, would take the head row with it: the row would become a thin sheet at
+        # the lantern's depth, and the doll's limits would then cut it away (whole layers came out empty).
+        pair, rest = {}, list(segs)
+        if len(fr) < len(segs) and all(r is widest or 2 * (r[1] - r[0]) <= widest[1] - widest[0] for r in fr):
+            mid = min(segs, key=lambda sg: (max(0, sg[0] - cx, cx - sg[1]), sg[0] - sg[1]))
+            pair[widest] = mid; rest.remove(mid)
+        for r in order:
+            if r not in pair: pair[r] = rest.pop(0) if len(segs) > 1 and rest else body
+        for i0, i1 in order:
             if B['loose'] and (i1 - i0) < 0.6 * (widest[1] - widest[0]): continue   # small blobs beside the body keep their own thickness
-            lo, hi = segs[n] if len(segs) > 1 and n < len(segs) else body
+            lo, hi = pair[(i0, i1)]
             lab[j, i0:i1] = int(round(hi * 64 + lo))
             fmax, bmax = fdn[j, i0:i1].max(), bdn[j, i0:i1].max()
             for i in range(i0, i1):
@@ -152,8 +187,11 @@ def doll_allow(d, fbox, nz, ny, cx, sq=1.0, mt=2.0, ma=1.5):
     fl = np.mean([(a + b) / 2 for (u, v), iv in rays.items() if v > db[1] + 0.85 * hd for a, b in iv])   # the legs' front-back middle is cx
     X = lambda f: cx + (f - fl) * vpu * sq
     gap = lambda iv: any((iv[n][1] - iv[n + 1][0]) * vpu >= 1.5 for n in range(len(iv) - 1))
-    band = [v for (u, v), iv in rays.items() if gap(iv) and db[1] + 0.2 * hd < v < db[1] + 0.7 * hd]
-    b0, b1 = (min(band) - vox, max(band) + vox) if band else (1, 0)
+    # The limits are for an arm in front of the chest, so they start at the shoulders: never on the head, which a hood
+    # or hair makes bigger than the mannequin's (it would flatten the face, or empty whole layers around the neck).
+    top = min(P['v'] for P in R['shoulders'].values()) - vox if 'shoulders' in R else db[1] + 0.2 * hd
+    band = [v for (u, v), iv in rays.items() if gap(iv) and top < v < db[1] + 0.7 * hd]
+    b0, b1 = (max(top, min(band) - vox), max(band) + vox) if band else (1, 0)
     def near(u, v):
         best = None
         for du in range(-int(1.5 * vox), int(1.5 * vox) + 1, s):
@@ -186,7 +224,7 @@ def build(cfg):
     if ny > FH:
         if not B['squeeze']: sys.exit(f'{cfg["name"]}: {ny} voxels wide does not fit the box ({FH}); lower "height", widen "grid" or set "squeeze"')
         print(f'{cfg["name"]}: narrowed from {ny} to {FH} voxels wide'); sq = FH / ny; ny = FH
-    fa = resample(front, fbox, (ny, nz), 'area'); ba = resample(back, bbox_, (ny, nz), 'area')
+    fa = resample(premul(front), fbox, (ny, nz), 'area'); ba = resample(premul(back), bbox_, (ny, nz), 'area')
     occ = fa[..., 3] > 110
     fcol = fa[..., :3] / np.maximum(fa[..., 3:4] / 255, 0.05); bcol = np.where(ba[..., 3:4] > 60, ba[..., :3] / np.maximum(ba[..., 3:4] / 255, 0.05), fcol)
     kind = B['glow']; gt = {'eyes': 0.05, 'eyes_y': 0.05, 'lava': 0.12}.get(kind, 0.3)

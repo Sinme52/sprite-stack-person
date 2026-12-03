@@ -11,9 +11,9 @@ A Claude skill that turns a character — a text description or one picture — 
 Each pixel of the front picture becomes a rod through the figure, from front to back.
 
 - The rod's front end comes from the front depth map, its back end from the back depth map.
-- The outline of the side picture fixes where each part sits front-to-back.
+- The outline of the side picture fixes where each part sits front-to-back. Parts are paired frontmost to frontmost; but when the side picture shows a part the front picture's row does not (a lantern held up beside the head), the body keeps the body's place instead of being moved out to the lantern.
 - The front half is colored from the front picture, the back half from the back picture, the inside from the side picture.
-- When the arms are held in front of the body, a 3D mannequin's lines of sight keep a gap between arm and chest.
+- When the arms are held in front of the body, a 3D mannequin's lines of sight keep a gap between arm and chest. This applies from the shoulders down only: a hood or hair is always bigger than the mannequin's head.
 
 This only works when all pictures show the same figure at the same height, width and pose. So the skill:
 
@@ -76,6 +76,9 @@ In `slices.png`, each slice is seen from above: columns are left-right as seen f
 - Made for standing humanoids. Crawling or long, low creatures need a different setup.
 - One pose per model. For walking, shift the leg layers (`leg`, `split` in `model.json`) in your game.
 - Image generation varies from run to run, and back depth maps are the least reliable. Always look at the pictures and the previews.
+- An item held out to the side (a lantern) is placed front-to-back from the side picture, row by row. Where the views do not quite agree on its height, it can come out a little split or flat.
+- `"glow": "lamp"` looks for a flame: the biggest pale, warm, very bright spot. A lamp drawn without a bright core (unlit, or in flat colors) falls back to the biggest warm bright blob in the top 40% of the figure, which can be a yellow coat or a face instead. Check `lamp` in `model.json`.
+- GPT Image leaves color under transparent pixels (a glowing lantern lights up the whole background). The skill clears it when it saves the pictures, and the voxel build ignores it, but pictures drawn by older versions still carry it: it shows as a colored halo if you drop the alpha channel (for example in a JPEG).
 
 ## License
 

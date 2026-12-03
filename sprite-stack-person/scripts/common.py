@@ -49,6 +49,17 @@ def rel(cfg, p):
     return str(q if q.is_absolute() else Path(cfg['config_dir']) / q)
 
 
+def clear_hidden(path):
+    """Set the color of fully transparent pixels to black. GPT Image leaves color there (a glowing lantern's light spreads
+    over the whole background), which shows up as a colored halo wherever the alpha is dropped, e.g. in a JPEG sheet."""
+    from PIL import Image
+    import numpy as np
+    im = Image.open(path)
+    if im.mode != 'RGBA': return
+    a = np.array(im); a[a[..., 3] == 0, :3] = 0
+    Image.fromarray(a).save(path)
+
+
 def work(cfg):
     d = OUT_ROOT / cfg['name']
     (d / 'doll').mkdir(parents=True, exist_ok=True)
