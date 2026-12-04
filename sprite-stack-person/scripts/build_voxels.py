@@ -163,10 +163,11 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx, rank):
     scol = dict(col=sa[..., :3] / np.maximum(sa[..., 3:4] / 255, 0.05), ok=sa[..., 3] > 60, nsx=nsx)
     legs = np.nonzero(socc[int(nz * 0.85):])[1]; c_leg = legs.mean() if len(legs) else nsx / 2; scol['c_leg'] = c_leg   # the feet are the front-back middle
     tox = lambda k: cx + (c_leg - k)
-    XF, XB = XF.copy(), XB.copy(); K = 3.0; lab = -np.ones((nz, ny), np.int32)
+    XF, XB = XF.copy(), XB.copy(); K = 3.0; lab = -np.ones((nz, ny), np.int32); scol['segs'] = []
     for j in range(nz):
         segs = [(tox(k1 - 0.5), tox(k0 + 0.5)) for k0, k1 in runs(socc[j], gap=1)]   # (back end, front end)
         segs = [sg for sg in segs if sg[1] - sg[0] >= 1.5] or segs
+        scol['segs'].append(segs)
         if not segs: continue
         segs.sort(key=lambda sg: -sg[1])
         fr = runs(occ[j], gap=1)
@@ -274,14 +275,23 @@ def doll_allow(D, mt=2.0, ma=1.5):
     return out
 
 
-def head_caps(D, occ, XF, arms):
+def head_caps(D, occ, XF, XB, arms, segs=None, jump=2.5, near=6):
     """Where the side picture shows a hand or arm in front of the head (a hand raised beside the face, arms reaching
     forward at shoulder height), the side outline cannot tell them apart and the head's rods reached out to the hand:
     the face (or the neck between the arms) jutted forward. In rows where the mannequin's arm passes in front of its
-    head, the head's own columns stop at the head's front in the nearest row above with no arm in front (half a voxel
-    more).
-    Returns {(j, i): x}."""
-    if not D.parts: return {}
+    head, the head's own columns stop at the head's front in the nearest clean row above (half a voxel more).
+    The pictures and the mannequin rarely agree on the exact rows: a lantern held up in front of the face merges with
+    the face a few rows above where the mannequin's hand is. Such rows are not clean either, and are capped too: within
+    `near` rows of the arm, the head's front jumps more than `jump` voxels ahead of the rows above and of the
+    mannequin's head, and reaches into something the side picture shows on its own in front of the head within `near`
+    rows (the lantern, before it merges with the face). A hat brim or a visor juts forward too, but is never apart from
+    the head in the side picture.
+    In those rows, the other columns that reach into that thing (the forearm between the face and the lantern) start at
+    its back or at the back of the mannequin's arm, whichever is further back (a voxel less), instead of at the back of
+    the head: the arm and the lantern stay in front of the face instead of a plank from the back of the head, and an
+    arm reaching forward from the shoulder (a zombie's) keeps its length.
+    Returns ({(j, i): front x}, {(j, i): back x})."""
+    if not D.parts: return {}, {}
     s = D.s
     isarm = lambda lb: lb == 'prop' or lb.endswith(ARM)
     def first(i, v):   # the mannequin part first met at this column (the nearest hit in the row if the line misses)
@@ -289,7 +299,12 @@ def head_caps(D, occ, XF, arms):
             pv = D.at(D.parts, D.u(i + di), v)
             if pv: return pv[0][2]
         return None
-    rows, clean = {}, []
+    def armback(i, v):   # the back of the mannequin's arm at this column (the nearest column that has one)
+        for di in sorted(range(-3, 4), key=abs):
+            pv = [r[1] for r in (D.at(D.parts, D.u(i + di), v) or []) if isarm(r[2])]
+            if pv: return D.X(min(pv))
+        return None
+    rows, clean, colsof, headx = {}, [], {}, {}
     for j in range(D.nz):
         v = D.v(j); vv = int(v) // s * s
         hits = [r for (u, w), pv in D.parts.items() if w == vv for r in pv]
@@ -297,14 +312,34 @@ def head_caps(D, occ, XF, arms):
         if not head: continue
         cols = [i for i in range(D.ny) if occ[j, i] and (j, i) not in arms and first(i, v) == 'head']
         if not cols: continue
+        colsof[j], headx[j] = cols, D.X(max(head))
         if any(isarm(r[2]) and r[0] > max(head) for r in hits): rows[j] = cols
         else: clean.append((j, max(XF[j, i] for i in cols)))
-    if not rows or not clean: return {}
-    out = {}
+    def apart(j, x):   # back ends of side-picture spans on their own in front of x, within `near` rows
+        return [sg[0] for k in range(max(0, j - near), min(len(segs), j + near + 1)) if len(segs[k]) > 1
+                for sg in segs[k] if sg[0] > x] if segs else []
+    if segs:
+        kept, armrows = [], list(rows)
+        for j, m in clean:   # top down
+            ref = [c for jj, c in kept if jj < j][-3:]
+            if (ref and any(abs(j - a) <= near for a in armrows)
+                    and m - max(ref) > jump and m - headx[j] > jump             # ahead of the rows above and of the mannequin's head
+                    and any(m > b for b in apart(j, max(ref)))):                # and reached into the thing in front
+                rows[j] = colsof[j]
+            else: kept.append((j, m))
+        clean = kept
+    if not rows or not clean: return {}, {}
+    out, back = {}, {}
     for j, cols in rows.items():   # the nearest row above with no arm in front (or the nearest below, if none)
         cap = min(clean, key=lambda c: (c[0] > j, abs(c[0] - j)))[1] + 0.5
         for i in cols: out[(j, i)] = cap
-    return out
+        bs = apart(j, cap)
+        for i in range(D.ny):
+            if occ[j, i] and i not in cols and (j, i) not in arms:
+                b = [x for x in bs if x < XF[j, i]]
+                ab = armback(i, D.v(j))
+                if b and ab is not None and XB[j, i] < cap: back[(j, i)] = min(max(b), ab) - 1
+    return out, back
 
 
 def doll_arms(D, occ, ma=0.7, mt=1.0):
@@ -426,8 +461,11 @@ def build(cfg):
     if (d / 'doll' / 'rays.json').exists():
         D = Doll(d, fbox, nz, ny, cx, sq); allow, hands = doll_allow(D), D.where()
         if B['doll_arms']: arms = doll_arms(D, occ)
-        for (j, i), cap in head_caps(D, occ, XF, arms).items():   # the head stops at its own front, not at the hand's
+        caps, backs = head_caps(D, occ, XF, XB, arms, scol and scol['segs'])
+        for (j, i), cap in caps.items():   # the head stops at its own front, not at the hand's
             if XF[j, i] > cap: XF[j, i] = max(cap, XB[j, i] + 1)
+        for (j, i), b in backs.items():    # the arm and the lantern in front of the face start at their own back
+            XB[j, i] = min(max(XB[j, i], b), XF[j, i] - 1)
     # voxels: x = front-back (front is larger), y = left-right (the character's right hand is larger), z = height (0 = bottom)
     y0 = (FH - ny) // 2
     vol = np.zeros((FL, FH, FW), np.int32) - 1
