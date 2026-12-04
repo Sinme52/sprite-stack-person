@@ -1,6 +1,6 @@
 ---
 name: sprite-stack-person
-description: 人物キャラクタを、Sprite Stacking（輪切りの絵を少しずつずらして積み、立体に見せる描き方）用のボクセル人形にする。文章の説明か 1 枚の絵から、pose-doll スキルと gpt-image スキルで「前・右横・後ろの絵と、前後の深度」をそろえて描き、それを組み立てて、輪切りの絵（slices.png）とボクセルのデータ（model.json）を書き出す。「Sprite Stacking のキャラを作って」「スプライトスタックの人物」「ボクセルの人物を絵から作って」「輪切りの絵にして」「この人を 2.5D のゲームに出したい」と言われたら使う。Use this skill to turn a character (a text description or one picture) into a voxel figure for sprite stacking: it draws matched front / side / back views and depth maps with the pose-doll and gpt-image skills, builds voxels from them, and writes a slice sheet (slices.png) and voxel data (model.json).
+description: 人物キャラクタを、Sprite Stacking（輪切りの絵を少しずつずらして積み、立体に見せる描き方）用のボクセル人形にする。文章の説明か 1 枚の絵から、pose-doll スキルと gpt-image スキルで「前・右横・後ろの絵」をそろえて描き、それを組み立てて、輪切りの絵（slices.png）とボクセルのデータ（model.json）を書き出す。「Sprite Stacking のキャラを作って」「スプライトスタックの人物」「ボクセルの人物を絵から作って」「輪切りの絵にして」「この人を 2.5D のゲームに出したい」と言われたら使う。Use this skill to turn a character (a text description or one picture) into a voxel figure for sprite stacking: it draws matched front / side / back views with the pose-doll and gpt-image skills, builds voxels from them (depth optional: none, the mannequin's, or a depth model's), and writes a slice sheet (slices.png) and voxel data (model.json).
 ---
 
 # sprite-stack-person：人物を Sprite Stacking 用のボクセルにする
@@ -10,12 +10,13 @@ Sprite Stacking では、立体を高さごとの輪切りの絵にして、下�
 
 考え方：前の絵の 1 画素は、人物を前から後ろへ貫く 1 本の棒になる。
 
-- 棒の前の端は前の深度、後ろの端は後ろの深度から決める。
-- 右横の絵の輪郭で、それぞれの部分の前後の位置を決める。
+- 右横の絵の輪郭で、棒が前と後ろへどこまで届くか、それぞれの部分の前後の位置を決める。
+- 深度を使うとき（`depth`。既定は使わない）は、その中で前と後ろの面の形を整える。
 - 前半分の色は前の絵、後ろ半分の色は後ろの絵、中は横の絵から取る。
 - 腕を体の前に出す姿では、ポーズ人形の視線で、腕と胸のすき間を空ける。
+- 上げた腕は、人形の腕に沿って切り出す（頭巾の横の手が、頭と同じ厚さの板にならない）。腕が顔より前に出る行では、顔をその上の行より前に出さない。
 
-4 枚の絵の背丈・幅・ポーズがそろっていないと、立体は崩れる。そこで、ポーズ人形（pose-doll）で同じポーズに描かせる。
+3 枚の絵の背丈・幅・ポーズがそろっていないと、立体は崩れる。そこで、ポーズ人形（pose-doll）で同じポーズに描かせる。
 後ろの絵は、前の絵の輪郭を左右反転して渡し、その中に収めて描かせる。
 
 ## 置き場所と準備
@@ -56,6 +57,7 @@ Sprite Stacking では、立体を高さごとの輪切りの絵にして、下�
 | `extra` | — | すべての向きの絵に足す言葉（持ち物を描かせない、など。ポーズと食い違わないこと） |
 | `back_note` | — | 後ろの絵だけに足す言葉 |
 | `quality` | `low` | 画像生成の品質（`low`、`medium`、`high`）。コマンドの `--quality` でも変えられる |
+| `depth` | `none` | 深度の使い方：`none`（使わない）、`simple`（簡易：ポーズ人形の深度）、`detailed`（詳しい：深度推定のモデル）。コマンドの `--depth` でも変えられる。下の「深度」 |
 | `build` | 下の表 | 組み立ての調整 |
 
 ポーズは、腕と体の間にすき間がある姿がよい。腕が体に付いていると、腕と体が 1 枚の板になる。
@@ -66,7 +68,7 @@ Sprite Stacking では、立体を高さごとの輪切りの絵にして、下�
 python3 $SKILL/scripts/make_views.py firefighter.json
 ```
 
-`sprite-stack-out/firefighter/` に、次の絵ができる。1 人あたり、画像を 7 枚生成する（既定は品質 low）。2 分ほどかかる。
+`sprite-stack-out/firefighter/` に、次の絵ができる。1 人あたり、画像を 5 枚ほど生成する（既定は品質 low）。2 分ほどかかる。
 
 絵は 20 ボクセルほどの幅に縮めて使うだけなので、品質は low で足りる（medium と比べて、立体の形はほぼ同じだった）。
 費用の大半は、手本として渡す入力の画像で、品質を上げても下げても変わらない。色がまだらで気になるときだけ、`--quality medium`（または設定の `quality`）にする。
@@ -75,19 +77,19 @@ python3 $SKILL/scripts/make_views.py firefighter.json
 - `front.png`：ポーズを取った姿を、前から
 - `side.png`：同じ姿を、人物の右横から（前が右）
 - `back.png`：同じ姿を、後ろから。前の輪郭に収めて描かせたものを 2 枚作り、輪郭がよく合うほうを残す（IoU を表示する）
-- `front_depth.png`、`back_depth.png`：深度（白いほど手前）。同じ向きの人形の深度を手本に添える
-- `doll/`：人形のポーズ、人形の深度、視線の範囲（`rays.json`）
+- `doll/`：人形のポーズ、人形の深度（`front.depth.png`、`back.depth.png`）、視線の範囲（`rays.json`。部分ごと）
+- `front_depth_est.png`、`back_depth_est.png`：`depth` が `detailed` のときだけ。絵から推定した深度（白いほど手前）
 
 できている絵は作り直さない。作り直すときは `--redo side,back` のように名前を渡す。
 
 ### 3. 絵を確かめる（必ず見る）
 
-Read で、5 枚の絵を見る。次のどれかがあれば、その絵を `--redo` で作り直す。
+Read で、4 枚の絵（`ref`、`front`、`side`、`back`）を見る。次のどれかがあれば、その絵を `--redo` で作り直す。
 
 - 前・横・後ろで、別人に見える（服、髪、色、持ち物が違う）。
 - 横の絵が、右横から見た姿になっていない（顔が右を向いていない）。
 - 後ろの絵の輪郭の IoU が 0.9 より低い。または、前の絵には無い物（顔、胸の前の手）が描かれている。
-- 深度が、白いほど手前になっていない。または、輪郭が絵とずれている。
+- （`detailed` のとき）推定した深度が、白いほど手前になっていない。
 
 ### 4. 組み立てる
 
@@ -101,6 +103,20 @@ python3 $SKILL/scripts/build_voxels.py firefighter.json
 - `slices.png`：輪切りの絵を、下の層から順に横へ並べたもの（Sprite Stacking の素材）
 - `views.png`：前・右横・上から見た形（確かめる用）
 - `turntable.png`：輪切りを積んで、8 つの向きから描いたもの（確かめる用）
+
+### 深度（`depth`）
+
+前と後ろの面の形の決め方。設定ファイルの `"depth"` か、`make_views.py`・`build_voxels.py` の `--depth` で選ぶ（コマンドが優先）。
+
+| `depth` | 使うもの | 要るもの |
+|---|---|---|
+| `none`（既定） | 深度を使わない。横の絵の輪郭と `round` だけ。1 行に 2 つの部分があるときの前後（歩く姿の前の脚）は人形で決める | 追加なし |
+| `simple`（簡易） | ポーズ人形の深度（`doll/front.depth.png`、`back.depth.png`）を、キャラの輪郭に合わせて使う。人形より外（頭巾、広がった上着）は近い値で埋める | 追加なし |
+| `detailed`（詳しい） | 深度推定のモデル（既定は `depth-anything/Depth-Anything-V2-Small-hf`。`SPRITE_STACK_DEPTH_MODEL` で変更）で、`front.png`・`back.png` から推定する。`make_views.py --depth detailed` が `*_depth_est.png` を作る | Python の `torch` と `transformers`（数百 MB）、モデル（100 MB ほど、初回に `~/.cache/huggingface` へ） |
+
+- まず `none` で作る。形の大部分は横の絵の輪郭で決まる。`simple` と `detailed` で変わるのは、主に胸・顔・背中の丸み。
+- `detailed` に要るパッケージが無いと、`make_views.py` は入れ方を表示して、絵を描く前に止まる。
+- **パッケージやモデルは、ユーザーの許可を得てから入れる。** 何を（`torch`、`transformers`、モデル名）、どこから（PyPI、Hugging Face）、どれくらいの大きさか、を示して聞く。許可が無ければ `simple` か `none` で作る。
 
 ### 5. 見て直す
 
@@ -117,6 +133,7 @@ python3 $SKILL/scripts/build_voxels.py firefighter.json
 | `colors` | 40 | 色の数 |
 | `glow` | `none` | 光らせる所：`eyes`（赤い目）、`eyes_y`（黄色い目）、`lava`（橙の割れ目）、`lamp`（ランタンの炎：白っぽく暖かい、とても明るい所と、そのまわりの光） |
 | `squeeze` | true | 枠より幅の広い人物を、枠に収まるよう細く（前後も）する |
+| `doll_arms` | true | 肩より上に上げた腕を、人形の腕に沿って切り出す。手が変な所に浮く → false |
 
 ## データの形（model.json）
 
@@ -138,7 +155,7 @@ lamp        光る所の中心（glow が lamp のとき）
 
 - 立っている人型のための作り方。這う姿や、横に長い生き物は、そのままでは組めない。
 - 1 つのポーズで 1 つの立体。歩く動きは、ゲームで脚の層（`leg`、`split`）を前後にずらして作る。
-- 後ろの深度は、画像生成の出来が不安定。前後の順番を取り違えることがある（横の絵の輪郭で、たいていは補える）。
+- 人形のポーズに無い手の持ち物（ランタンなど）は、絵だけから組むので粗くなる。できれば持ち物を描かせずに（`extra`）作り、ゲームで `hands` の位置に付ける。
 - 画像生成の出来は毎回違う。確かめる手順（3 と 5）を飛ばさない。
 - 体の横に持った物（ランタンなど）は、横の絵から行ごとに前後の位置を決める。向きごとに高さがずれていると、割れたり平たくなったりする。
 - `glow: lamp` は、明るい芯の無いランプ（消えている、平たい色）だと、黄色い服や顔を選ぶことがある。`model.json` の `lamp` が持ち物の所にあるか確かめる。

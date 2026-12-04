@@ -16,6 +16,9 @@ DEFAULTS = {
     'ref': None,                  # optional ready-made front picture of the character (skips generating it)
     'extra': '',                  # extra words for every view (must agree with the pose)
     'back_note': '',              # extra words for the back view only
+    'depth': 'none',              # none | simple | detailed: how the front and back surfaces get their relief (see
+                                  # build_voxels.py). none = from the side outline alone; simple = the mannequin's depth;
+                                  # detailed = a depth model on the pictures (needs extra packages)
     'quality': 'low',             # image quality for every generated picture: low | medium | high. The pictures are only
                                   # used to build voxels about 20 wide, so low is enough; most of the cost is the input images anyway
     'build': {
@@ -28,6 +31,7 @@ DEFAULTS = {
         'colors': 40,             # palette size (glowing voxels get up to 6 more)
         'glow': 'none',           # none | eyes (red) | eyes_y (yellow) | lava (orange cracks) | lamp (a warm light high up)
         'squeeze': True,          # a figure wider than the box is narrowed (and made thinner) to fit
+        'doll_arms': True,        # arms raised above the shoulders (and items held there) are placed where the mannequin has them
     },
 }
 
@@ -40,6 +44,19 @@ def load_config(path):
     out['config_dir'] = str(Path(path).resolve().parent)
     if not out.get('ref') and not out.get('description'): sys.exit(f'{path}: give "description" (to draw the character) or "ref" (a picture of it)')
     return out
+
+
+def args_with_depth(argv):
+    """Split --depth MODE (and --depth=MODE) off the command line: (other arguments, mode or None)."""
+    out, depth, k = [], None, 0
+    while k < len(argv):
+        a = argv[k]
+        if a == '--depth' and k + 1 < len(argv): depth = argv[k + 1]; k += 2; continue
+        if a.startswith('--depth='): depth = a.split('=', 1)[1]
+        else: out.append(a)
+        k += 1
+    if depth not in (None, 'none', 'simple', 'detailed'): sys.exit(f'--depth must be none, simple or detailed, not {depth!r}')
+    return out, depth
 
 
 def rel(cfg, p):

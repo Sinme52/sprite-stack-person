@@ -8,6 +8,8 @@
 // The mannequin is placed as render.mjs places it (front, level, 1024x1536, frame fixed; FRAME, AZ, EL override).
 // Output: step (pixel spacing), ppu (pixels per unit at the doll's middle height),
 //   rays: { "u,v": [[front end, back end], ...] } (larger = more to the front),
+//   parts: { "u,v": [[front end, back end, part], ...] } (not merged; part = the nearest joint above it, e.g.
+//     rightShoulder = right upper arm, rightElbow = right forearm, rightWrist = right hand, head; or prop),
 //   hands, shoulders: left and right { u, v, f } (pixel and front-back position)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -45,20 +47,26 @@ try {
     const a = toPx(center.clone().add(new THREE.Vector3(0, -0.5, 0))), b = toPx(center.clone().add(new THREE.Vector3(0, 0.5, 0)));
     const ppu = Math.abs(a[1] - b[1]);
     const rc = new THREE.Raycaster();
-    const rays = {};
+    const rays = {}, parts = {};
+    const label = (o) => { for (; o; o = o.parent) { if (o === st.propGroup) return 'prop'; if (o.name && st.doll.joints[o.name]) return o.name; } return '?'; };
     for (let v = 0; v < H; v += step) for (let u = 0; u < W; u += step) {
       rc.setFromCamera(new THREE.Vector2((u + 0.5) / W * 2 - 1, 1 - (v + 0.5) / H * 2), cam);
       const hits = rc.intersectObjects(meshes, false);
       if (!hits.length) continue;
       const by = new Map();
       for (const h of hits) { if (!by.has(h.object)) by.set(h.object, []); by.get(h.object).push(h.point.dot(fwd)); }
-      const iv = [];
-      for (const fs_ of by.values()) {
+      const iv = [], pv = [];
+      for (const [obj, fs_] of by) {
         fs_.sort((x, y) => y - x);   // front to back
-        for (let k = 0; k + 1 < fs_.length; k += 2) iv.push([fs_[k], fs_[k + 1]]);
-        if (fs_.length % 2) iv.push([fs_[fs_.length - 1], fs_[fs_.length - 1] - 0.01]);
+        const one = [];
+        for (let k = 0; k + 1 < fs_.length; k += 2) one.push([fs_[k], fs_[k + 1]]);
+        if (fs_.length % 2) one.push([fs_[fs_.length - 1], fs_[fs_.length - 1] - 0.01]);
+        const lb = label(obj);
+        for (const r of one) { iv.push(r); pv.push([+r[0].toFixed(4), +r[1].toFixed(4), lb]); }
       }
       iv.sort((x, y) => y[0] - x[0]);
+      pv.sort((x, y) => y[0] - x[0]);
+      parts[`${u},${v}`] = pv;
       const m = [];   // merge overlapping spans
       for (const r of iv) { const l = m[m.length - 1]; if (l && r[0] >= l[1]) l[1] = Math.min(l[1], r[1]); else m.push([r[0], r[1]]); }
       rays[`${u},${v}`] = m.map((r) => [+r[0].toFixed(4), +r[1].toFixed(4)]);
@@ -69,7 +77,7 @@ try {
       const h = dollHand(st.doll, s).pos; const [u, v] = toPx(h); hands[s] = { u, v, f: h.dot(fwd) };
       const o = st.doll.joints[`${s}Shoulder`].getWorldPosition(new THREE.Vector3()); const [su, sv] = toPx(o); shoulders[s] = { u: su, v: sv, f: o.dot(fwd) };
     }
-    return { W, H, step, ppu, rays, hands, shoulders };
+    return { W, H, step, ppu, rays, parts, hands, shoulders };
   }, pose);
   fs.writeFileSync(out, JSON.stringify(res));
   console.log(`${out}: ${Object.keys(res.rays).length} rays, ppu ${res.ppu.toFixed(1)}, hands ${JSON.stringify(res.hands)}`);

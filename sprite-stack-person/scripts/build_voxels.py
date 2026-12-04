@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build a voxel figure (for sprite stacking) from the pictures make_views.py made.
 
-  python3 build_voxels.py character.json
+  python3 build_voxels.py character.json [--depth none|simple|detailed]
 
-Reads ./sprite-stack-out/<name>/{front,back,side,front_depth,back_depth}.png and doll/, and writes there:
+Reads ./sprite-stack-out/<name>/{front,back,side}.png and doll/, and writes there:
   model.json     the voxels: w (front-back), h (left-right), l (layers), pal ([r,g,b,glow] per color),
                  data (base64 bytes, index z*h*w + y*w + x, 0 = empty, n = pal[n-1]),
                  hands / hand / shoulders (where to attach held items), leg (layers of separate legs), lamp
@@ -12,9 +12,15 @@ Reads ./sprite-stack-out/<name>/{front,back,side,front_depth,back_depth}.png and
   turntable.png  the stacked slices drawn from 8 directions, to check how it looks in a game
 
 How it works: each pixel of the front picture becomes a rod from the front to the back of the figure.
-  - The rod's front end comes from the front depth (white = near), its back end from the back depth.
+  - The side picture's outline sets how far each rod reaches to the front and to the back; "round" rounds the rows.
+  - Depth ("depth" in the character file, or --depth) shapes the front and back surfaces within that:
+      none      (default) no depth: the side outline and "round" alone. The mannequin's depth still tells which of
+                two blobs in a row is in front (the front leg in a stride).
+      simple    the mannequin's depth (doll/front.depth.png, back.depth.png), fitted to the character's outline.
+      detailed  depth estimated from front.png and back.png by a depth model (make_views.py --depth detailed writes
+                front_depth_est.png and back_depth_est.png; it needs extra Python packages).
   - The side picture's outline fixes where each part sits front-to-back (blobs in a row of the front picture are
-    matched to blobs in the same row of the side picture; the nearest in the depth map is the frontmost; when the side
+    matched to blobs in the same row of the side picture; the nearest in depth is the frontmost; when the side
     picture shows more blobs than the front picture, the body keeps the blob nearest the middle).
   - The front half takes its color from the front picture, the back half from the back picture, and the inside from
     the side picture (so an arm reaching forward is not painted with the color of the fist at its tip).
@@ -43,6 +49,31 @@ def premul(rgba):
     background): averaging straight RGB would bleed that hidden color into the voxels at the edge of the figure."""
     a = rgba.astype(np.float32); a[..., :3] *= a[..., 3:4] / 255
     return a
+
+
+def doll_depth(path, box, ny, nz, mirror):
+    """The mannequin's depth picture (white = near), fitted to the character's outline box the way the lines of sight
+    are (same height, centered), averaged over each cell. Cells the mannequin does not cover (a hood, a wide coat)
+    take the nearest value in the row, or the nearest row."""
+    a = np.array(Image.open(path).convert('L')).astype(np.float32)
+    if mirror: a = a[:, ::-1]
+    db = bbox(a > 2); hc = box[3] - box[1]; k = (db[3] - db[1]) / hc
+    cxc, cxd = (box[0] + box[2]) / 2, (db[0] + db[2]) / 2
+    cw, ch = (box[2] - box[0]) / ny * k, hc / nz * k
+    out = np.full((nz, ny), np.nan, np.float32)
+    for j in range(nz):
+        v0 = int(db[1] + j * ch); v1 = max(v0 + 1, int(db[1] + (j + 1) * ch))
+        for i in range(ny):
+            u0 = int(cxd + (box[0] + i * (box[2] - box[0]) / ny - cxc) * k); u1 = max(u0 + 1, int(u0 + cw))
+            cell = a[max(0, v0):v1, max(0, u0):u1]; m = cell > 2
+            if m.size and m.sum() >= 0.25 * m.size: out[j, i] = cell[m].mean()
+    for j in range(nz):
+        ok = np.nonzero(~np.isnan(out[j]))[0]
+        if len(ok): out[j] = out[j, ok[np.abs(np.arange(ny)[:, None] - ok[None]).argmin(1)]]
+    rows = np.nonzero(~np.isnan(out[:, 0]))[0]
+    for j in range(nz):
+        if np.isnan(out[j, 0]): out[j] = out[rows[np.abs(rows - j).argmin()]] if len(rows) else 128
+    return out
 
 
 def resample(arr, box, size, mode):
@@ -123,7 +154,7 @@ def runs(row, gap=1):
     return out
 
 
-def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx):
+def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx, rank):
     """Use the side picture's outline to place each rod front-to-back."""
     side = np.array(Image.open(d / 'side.png').convert('RGBA').transpose(Image.FLIP_LEFT_RIGHT))   # seen from the right (front faces right): flip so the front is on the left
     sb = bbox(side[..., 3] > 128)
@@ -140,17 +171,17 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx):
         segs.sort(key=lambda sg: -sg[1])
         fr = runs(occ[j], gap=1)
         if not fr: continue
-        order = sorted(fr, key=lambda r: -fdn[j, r[0]:r[1]].mean())
+        order = sorted(fr, key=lambda r: -rank[j, r[0]:r[1]].mean())
         body = max(segs, key=lambda sg: sg[1] - sg[0])
         widest = max(fr, key=lambda r: r[1] - r[0])
-        # Pair front blobs with side spans, frontmost with frontmost. But when the side picture shows more spans than
-        # the front picture shows blobs, and one blob is clearly the body (at least twice as wide as any other), the
-        # body takes the span nearest the front-back middle (where the feet stand) first. Otherwise a lantern held up
-        # beside the head, which stands out in front of the head in the side picture but is missing from (or merged
-        # into) that row of the front picture, would take the head row with it: the row would become a thin sheet at
-        # the lantern's depth, and the doll's limits would then cut it away (whole layers came out empty).
+        # Pair front blobs with side spans, frontmost with frontmost. But when one blob is clearly the body (at least
+        # twice as wide as any other), the body first takes the span nearest the front-back middle (where the feet
+        # stand). Otherwise a lantern held up beside the head, which stands out in front of the head in the side
+        # picture but is missing from (or merged into) that row of the front picture, or which the depth does not
+        # put in front, would take the head row with it: the row became a thin sheet at the lantern's depth, and the
+        # doll's limits then cut it away (whole layers came out empty).
         pair, rest = {}, list(segs)
-        if len(fr) < len(segs) and all(r is widest or 2 * (r[1] - r[0]) <= widest[1] - widest[0] for r in fr):
+        if len(segs) > 1 and all(r is widest or 2 * (r[1] - r[0]) <= widest[1] - widest[0] for r in fr):
             mid = min(segs, key=lambda sg: (max(0, sg[0] - cx, cx - sg[1]), sg[0] - sg[1]))
             pair[widest] = mid; rest.remove(mid)
         for r in order:
@@ -175,41 +206,152 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx):
     return XF, XB, scol
 
 
-def doll_allow(d, fbox, nz, ny, cx, sq=1.0, mt=2.0, ma=1.5):
-    """Map the mannequin's lines of sight (doll/rays.json) onto the voxel box. Only for rows where a line of sight passes
-    through two parts (an arm and the chest), return the front-back spans that may be filled; elsewhere None (no limit).
-    Also return where the hands and shoulders are (columns and rows of the front picture)."""
-    R = json.load(open(d / 'doll' / 'rays.json')); s = R['step']
-    db = bbox(np.array(Image.open(d / 'doll' / 'front.depth.png').convert('L')) > 2)
-    hc, hd = fbox[3] - fbox[1], db[3] - db[1]; k = hd / hc; cxc, cxd = (fbox[0] + fbox[2]) / 2, (db[0] + db[2]) / 2
-    vpu = nz / (hd / R['ppu']); vox = hd / nz
-    rays = {tuple(map(int, kk.split(','))): v for kk, v in R['rays'].items()}
-    fl = np.mean([(a + b) / 2 for (u, v), iv in rays.items() if v > db[1] + 0.85 * hd for a, b in iv])   # the legs' front-back middle is cx
-    X = lambda f: cx + (f - fl) * vpu * sq
-    gap = lambda iv: any((iv[n][1] - iv[n + 1][0]) * vpu >= 1.5 for n in range(len(iv) - 1))
-    # The limits are for an arm in front of the chest, so they start at the shoulders: never on the head, which a hood
-    # or hair makes bigger than the mannequin's (it would flatten the face, or empty whole layers around the neck).
-    top = min(P['v'] for P in R['shoulders'].values()) - vox if 'shoulders' in R else db[1] + 0.2 * hd
-    band = [v for (u, v), iv in rays.items() if gap(iv) and top < v < db[1] + 0.7 * hd]
+ARM = ('Shoulder', 'Elbow', 'Wrist')   # mannequin parts of an arm (left/right + joint name); 'prop' is a held item
+
+
+class Doll:
+    """The mannequin's lines of sight (doll/rays.json), mapped onto the voxel box: rows j and columns i of the front
+    picture, front-back position x."""
+    def __init__(self, d, fbox, nz, ny, cx, sq=1.0):
+        R = self.R = json.load(open(d / 'doll' / 'rays.json')); self.s = R['step']
+        db = self.db = bbox(np.array(Image.open(d / 'doll' / 'front.depth.png').convert('L')) > 2)
+        self.fbox, self.nz, self.ny, self.cx = fbox, nz, ny, cx
+        self.hc, self.hd = fbox[3] - fbox[1], db[3] - db[1]; self.k = self.hd / self.hc
+        self.cxc, self.cxd = (fbox[0] + fbox[2]) / 2, (db[0] + db[2]) / 2
+        self.vpu = nz / (self.hd / R['ppu']); self.vox = self.hd / nz
+        key = lambda kk: tuple(map(int, kk.split(',')))
+        self.rays = {key(kk): v for kk, v in R['rays'].items()}
+        self.parts = {key(kk): v for kk, v in R.get('parts', {}).items()}
+        fl = np.mean([(a + b) / 2 for (u, v), iv in self.rays.items() if v > db[1] + 0.85 * self.hd for a, b in iv])   # the legs' front-back middle is cx
+        self.X = lambda f: cx + (f - fl) * self.vpu * sq
+        # the shoulders' height (less a voxel): limits for the arm and chest start here, raised arms are above it
+        self.top = min(P['v'] for P in R['shoulders'].values()) - self.vox if 'shoulders' in R else db[1] + 0.2 * self.hd
+
+    def v(self, j): return self.db[1] + (j + 0.5) / self.nz * self.hc * self.k
+    def u(self, i): return self.cxd + (self.fbox[0] + (i + 0.5) / self.ny * (self.fbox[2] - self.fbox[0]) - self.cxc) * self.k
+    def at(self, table, u, v): return table.get((int(u) // self.s * self.s, int(v) // self.s * self.s))
+
+    def cols(self, P):
+        u, v = (P['u'] - self.cxd) / self.k + self.cxc, (P['v'] - self.db[1]) / self.k + self.fbox[1]
+        return ((u - self.fbox[0]) / (self.fbox[2] - self.fbox[0]) * self.ny, (v - self.fbox[1]) / self.hc * self.nz)
+
+    def where(self):
+        """Where the hands and shoulders are (columns and rows of the front picture)."""
+        R = self.R
+        return dict(hands=[self.cols(R['hands'][h]) for h in ('left', 'right')],
+                    shoulders=[self.cols(R['shoulders'][h]) for h in ('left', 'right')] if 'shoulders' in R else None)
+
+
+def doll_allow(D, mt=2.0, ma=1.5):
+    """Only for rows where a line of sight passes through two parts (an arm and the chest), return the front-back spans
+    that may be filled; elsewhere None (no limit). Never on the head: a hood or hair is bigger than the mannequin's head
+    (limiting it flattened the face, or emptied whole layers around the neck). With part names (rays.json "parts"),
+    columns whose line of sight meets the mannequin's head first are left alone; without them, the limits start at the
+    shoulders."""
+    vox, s = D.vox, D.s
+    gap = lambda iv: any((iv[n][1] - iv[n + 1][0]) * D.vpu >= 1.5 for n in range(len(iv) - 1))
+    top = D.db[1] + 0.2 * D.hd if D.parts else D.top
+    band = [v for (u, v), iv in D.rays.items() if gap(iv) and top < v < D.db[1] + 0.7 * D.hd]
     b0, b1 = (max(top, min(band) - vox), max(band) + vox) if band else (1, 0)
     def near(u, v):
         best = None
         for du in range(-int(1.5 * vox), int(1.5 * vox) + 1, s):
             for dv in np.arange(-1.5, 1.6, 0.5) * vox:   # the character's arms are thicker than the mannequin's
-                iv = rays.get((int(u + du) // s * s, int(v + dv) // s * s))
-                if iv and (best is None or (abs(du), -len(iv), abs(dv)) < best[0]): best = ((abs(du), -len(iv), abs(dv)), iv)
+                key = (int(u + du) // s * s, int(v + dv) // s * s); iv = D.rays.get(key)
+                if iv and (best is None or (abs(du), -len(iv), abs(dv)) < best[0]): best = ((abs(du), -len(iv), abs(dv)), key)
         return best and best[1]
-    out = [[None] * ny for _ in range(nz)]
-    for j in range(nz):
-        v = db[1] + (j + 0.5) / nz * hc * k
+    out = [[None] * D.ny for _ in range(D.nz)]
+    for j in range(D.nz):
+        v = D.v(j)
         if not b0 <= v <= b1: continue
-        for i in range(ny):
-            iv = near(cxd + (fbox[0] + (i + 0.5) / ny * (fbox[2] - fbox[0]) - cxc) * k, v)
-            if iv: out[j][i] = [(X(b) - (mt if n == len(iv) - 1 else ma), X(f) + (mt if n == len(iv) - 1 else ma)) for n, (f, b) in enumerate(iv)]
-    def cols(P):
-        u, v = (P['u'] - cxd) / k + cxc, (P['v'] - db[1]) / k + fbox[1]
-        return ((u - fbox[0]) / (fbox[2] - fbox[0]) * ny, (v - fbox[1]) / hc * nz)
-    return out, dict(hands=[cols(R['hands'][h]) for h in ('left', 'right')], shoulders=[cols(R['shoulders'][h]) for h in ('left', 'right')] if 'shoulders' in R else None)
+        for i in range(D.ny):
+            key = near(D.u(i), v)
+            if not key: continue
+            pv = D.parts.get(key)
+            if pv and pv[0][2] == 'head': continue   # the head is in front here: head_caps() looks after it
+            iv = D.rays[key]
+            out[j][i] = [(D.X(b) - (mt if n == len(iv) - 1 else ma), D.X(f) + (mt if n == len(iv) - 1 else ma)) for n, (f, b) in enumerate(iv)]
+    return out
+
+
+def head_caps(D, occ, XF, arms):
+    """Where the side picture shows a hand or arm in front of the head (a hand raised beside the face, arms reaching
+    forward at shoulder height), the side outline cannot tell them apart and the head's rods reached out to the hand:
+    the face (or the neck between the arms) jutted forward. In rows where the mannequin's arm passes in front of its
+    head, the head's own columns stop at the head's front in the nearest row above with no arm in front (half a voxel
+    more).
+    Returns {(j, i): x}."""
+    if not D.parts: return {}
+    s = D.s
+    isarm = lambda lb: lb == 'prop' or lb.endswith(ARM)
+    def first(i, v):   # the mannequin part first met at this column (the nearest hit in the row if the line misses)
+        for di in sorted(range(-D.ny, D.ny + 1), key=abs):
+            pv = D.at(D.parts, D.u(i + di), v)
+            if pv: return pv[0][2]
+        return None
+    rows, clean = {}, []
+    for j in range(D.nz):
+        v = D.v(j); vv = int(v) // s * s
+        hits = [r for (u, w), pv in D.parts.items() if w == vv for r in pv]
+        head = [r[0] for r in hits if r[2] == 'head']
+        if not head: continue
+        cols = [i for i in range(D.ny) if occ[j, i] and (j, i) not in arms and first(i, v) == 'head']
+        if not cols: continue
+        if any(isarm(r[2]) and r[0] > max(head) for r in hits): rows[j] = cols
+        else: clean.append((j, max(XF[j, i] for i in cols)))
+    if not rows or not clean: return {}
+    out = {}
+    for j, cols in rows.items():   # the nearest row above with no arm in front (or the nearest below, if none)
+        cap = min(clean, key=lambda c: (c[0] > j, abs(c[0] - j)))[1] + 0.5
+        for i in cols: out[(j, i)] = cap
+    return out
+
+
+def doll_arms(D, occ, ma=0.7, mt=1.0):
+    """Arms raised above the shoulders (and items held there), placed where the mannequin has them.
+    In the front picture a raised arm touches the hood, and in the side picture the hand merges with the hood, so the
+    side picture's outline cannot tell them apart: the arm became a plate as deep as the head.
+    Returns {(j, i): [(back, front), ...]}: pixels whose line of sight first meets the arm fill only the arm's span (and
+    the body behind it, if any: (None, front) = from the rod's own back end)."""
+    R = D.R
+    if not D.parts or 'shoulders' not in R: return {}
+    vox, s = D.vox, D.s
+    up = [h for h in ('left', 'right') if R['hands'][h]['v'] < R['shoulders'][h]['v'] - vox]   # arms whose hand is above the shoulder
+    if not up: return {}
+    isarm = lambda lb: lb == 'prop' or any(lb.startswith(h) and lb.endswith(ARM) for h in up)
+    spans = {}
+    for j in range(D.nz):
+        v = D.v(j)
+        if v >= D.top: continue
+        for i in range(D.ny):
+            if not occ[j, i]: continue
+            own = D.at(D.parts, D.u(i), v)
+            if own and not isarm(own[0][2]): continue   # the mannequin's head is in front here: leave it
+            best = None   # the character's arm is thicker than the mannequin's: look 1.5 voxels around (nearest first)
+            for du in range(-int(1.5 * vox), int(1.5 * vox) + 1, s):
+                for dv in range(-int(1.5 * vox), int(1.5 * vox) + 1, s):
+                    pv = D.at(D.parts, D.u(i) + du, v + dv)
+                    if pv and isarm(pv[0][2]) and (best is None or du * du + dv * dv < best[0]): best = (du * du + dv * dv, pv)
+            if not best: continue
+            pv = best[1]; n = 0
+            while n < len(pv) and isarm(pv[n][2]): n += 1   # a forearm pointing at the viewer is behind the hand on the same line of sight
+            sp = [(D.X(min(r[1] for r in pv[:n])) - ma, D.X(pv[0][0]) + ma)]
+            body = pv[n:]
+            if body: sp.append((None, D.X(body[0][0]) + mt))
+            spans[(j, i)] = sp
+    # an arm that climbs steeply toward the viewer jumps forward from one layer to the next: stretch each arm span
+    # halfway toward the arm in the layer above and below, so the arm stays in one piece
+    grow = {}
+    for (j, i), sp in spans.items():
+        lo, hi = sp[0]
+        for jj in (j - 1, j + 1):
+            nb = [spans[(jj, ii)][0] for ii in (i - 1, i, i + 1) if (jj, ii) in spans]
+            if not nb or any(b <= hi and a >= lo for a, b in nb): continue
+            a, b = min(nb, key=lambda r: min(abs(r[0] - hi), abs(r[1] - lo)))
+            if a > hi: hi = max(hi, (hi + a) / 2 + 0.5)
+            elif b < lo: lo = min(lo, (lo + b) / 2 - 0.5)
+        grow[(j, i)] = [(lo, hi)] + sp[1:]
+    return grow
 
 
 def build(cfg):
@@ -217,7 +359,6 @@ def build(cfg):
     FW, FH, FL = B['grid']
     load = lambda f, mirror=False: (lambda im: im.transpose(Image.FLIP_LEFT_RIGHT) if mirror else im)(Image.open(d / f))
     front, back = np.array(load('front.png').convert('RGBA')), np.array(load('back.png', True).convert('RGBA'))
-    fd, bd = np.array(load('front_depth.png').convert('L')), np.array(load('back_depth.png', True).convert('L'))
     fbox, bbox_ = bbox(front[..., 3] > 128), bbox(back[..., 3] > 128)
     nz = min(B['height'], FL); ny = int(round((fbox[2] - fbox[0]) / (fbox[3] - fbox[1]) * nz))
     sq = 1.0
@@ -235,11 +376,24 @@ def build(cfg):
         for j, i in zip(*np.nonzero(fglow.copy())):
             for jj, ii in ((j + 1, i), (j, i - 1 if i < mid else i + 1), (j + 1, i - 1 if i < mid else i + 1)):
                 if 0 <= jj < nz and 0 <= ii < ny and occ[jj, ii]: fglow[jj, ii] = True
-    fdep = resample(fd, fbox, (ny, nz), 'area'); bdep = resample(bd, bbox_, (ny, nz), 'area')
     def norm(a):
         v = a[occ]; lo, hi = np.percentile(v, 3), np.percentile(v, 97)
         return np.clip((a - lo) / max(1, hi - lo), 0, 1)
-    fdn, bdn = norm(fdep), norm(bdep)
+    mode = cfg['depth']
+    doll = (d / 'doll' / 'front.depth.png').exists() and (d / 'doll' / 'back.depth.png').exists()
+    dollf = norm(doll_depth(d / 'doll' / 'front.depth.png', fbox, ny, nz, False)) if doll else None
+    if mode == 'detailed':
+        miss = [f for f in ('front_depth_est.png', 'back_depth_est.png') if not (d / f).exists()]
+        if miss: sys.exit(f'{cfg["name"]}: "depth": "detailed" needs {", ".join(miss)}: run make_views.py with --depth detailed first')
+        fdn = norm(resample(np.array(load('front_depth_est.png').convert('L')), fbox, (ny, nz), 'area'))
+        bdn = norm(resample(np.array(load('back_depth_est.png', True).convert('L')), bbox_, (ny, nz), 'area'))
+    elif mode == 'simple':
+        if not doll: sys.exit(f'{cfg["name"]}: "depth": "simple" needs doll/front.depth.png and doll/back.depth.png (make_views.py draws them)')
+        fdn, bdn = dollf, norm(doll_depth(d / 'doll' / 'back.depth.png', bbox_, ny, nz, True))
+    elif mode == 'none':
+        fdn = bdn = np.full((nz, ny), 0.5, np.float32)
+    else: sys.exit(f'{cfg["name"]}: "depth" must be none, simple or detailed, not {mode!r}')
+    rank = fdn if mode != 'none' or dollf is None else dollf   # which blob of a row is in front
     run = np.zeros((nz, ny), np.float32)   # width of the unbroken span each pixel is in: thickness is at most 0.45 of it
     for j in range(nz):
         for i0, i1 in runs(occ[j], gap=0): run[j, i0:i1] = i1 - i0
@@ -253,7 +407,7 @@ def build(cfg):
     cx = FW / 2 - 0.5
     XF, XB = cx + hf, cx - hb
     scol = None
-    if (d / 'side.png').exists(): XF, XB, scol = side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx)
+    if (d / 'side.png').exists(): XF, XB, scol = side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx, rank)
     if B['round']:
         for j in range(nz):
             for i0, i1 in runs(occ[j], gap=0):
@@ -268,7 +422,12 @@ def build(cfg):
             m = 2; j0, j1, i0, i1 = max(0, gj.min() - m), min(nz, gj.max() + m + 1), max(0, gi.min() - m), min(ny, gi.max() + m + 1)
             half = (i1 - i0) * 0.45; XF[j0:j1, i0:i1] = cx + half; XB[j0:j1, i0:i1] = cx - half
     if sq < 1: XF, XB = cx + (XF - cx) * sq, cx + (XB - cx) * sq
-    allow, hands = doll_allow(d, fbox, nz, ny, cx, sq) if (d / 'doll' / 'rays.json').exists() else (None, None)
+    allow, hands, arms = None, None, {}
+    if (d / 'doll' / 'rays.json').exists():
+        D = Doll(d, fbox, nz, ny, cx, sq); allow, hands = doll_allow(D), D.where()
+        if B['doll_arms']: arms = doll_arms(D, occ)
+        for (j, i), cap in head_caps(D, occ, XF, arms).items():   # the head stops at its own front, not at the hand's
+            if XF[j, i] > cap: XF[j, i] = max(cap, XB[j, i] + 1)
     # voxels: x = front-back (front is larger), y = left-right (the character's right hand is larger), z = height (0 = bottom)
     y0 = (FH - ny) // 2
     vol = np.zeros((FL, FH, FW), np.int32) - 1
@@ -280,11 +439,16 @@ def build(cfg):
             y = y0 + (ny - 1 - i)   # the left of the front picture is the character's right hand
             xf, xb = int(round(XF[j, i])), int(round(XB[j, i]))
             al = allow[j][i] if allow else None
+            sp = arms.get((j, i))
+            if sp:   # a raised arm: only the mannequin's arm span (and the body behind it)
+                sp = [(XB[j, i] if lo is None else lo, hi) for lo, hi in sp]
+                xf, xb = int(round(max(hi for _, hi in sp))), int(round(min(lo for lo, _ in sp)))
             for x in range(max(0, xb), min(FW - 1, xf) + 1):
                 fr = x >= cx
+                if sp and not any(lo - 0.5 <= x <= hi + 0.5 for lo, hi in sp): continue
                 if al and fr and not any(lo <= x <= hi for lo, hi in al): continue   # the gap between arm and chest
                 c = tuple(np.clip(fcol[j, i] if fr else bcol[j, i], 0, 255).astype(int)); gl = bool(fglow[j, i] if fr else bglow[j, i])
-                if scol is not None and not gl and xb + 1 < x < xf - 1:   # inside: the side picture's color at this depth and height
+                if scol is not None and not gl and not sp and xb + 1 < x < xf - 1:   # inside: the side picture's color at this depth and height
                     kk = int(round(scol['c_leg'] - (x - cx) / sq))
                     if 0 <= kk < scol['nsx'] and scol['ok'][j, kk]: c = tuple(np.clip(scol['col'][j, kk], 0, 255).astype(int))
                 if gl and kind in GLOWC: c = GLOWC[kind]
@@ -364,5 +528,9 @@ def write_pictures(d, data, pal):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2: sys.exit(__doc__)
-    for path in sys.argv[1:]: build(C.load_config(path))
+    args, depth = C.args_with_depth(sys.argv[1:])
+    if not args: sys.exit(__doc__)
+    for path in args:
+        cfg = C.load_config(path)
+        if depth: cfg['depth'] = depth
+        build(cfg)
