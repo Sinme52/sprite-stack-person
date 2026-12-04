@@ -81,13 +81,22 @@ How the front and back surfaces are shaped. Set `"depth"` in the character file,
 |---|---|---|
 | `none` (default) | No depth: the side picture's outline and `round` alone. The mannequin still tells which of two parts in a row is in front (the front leg in a stride). | Nothing more |
 | `simple` | The mannequin's depth (`doll/front.depth.png`, `doll/back.depth.png`), fitted to the character's outline. Shapes the body like the mannequin; a hood or a wide coat takes the nearest mannequin value. | Nothing more |
-| `detailed` | Depth estimated from `front.png` and `back.png` by a depth model ([Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf); `SPRITE_STACK_DEPTH_MODEL` picks another). Follows the drawing rather than the mannequin. | `python3 -m pip install torch transformers` (a few hundred MB), and the model (about 100 MB, downloaded to `~/.cache/huggingface` on first use) |
+| `detailed` | Depth estimated from `front.png` and `back.png` by a depth model ([Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf); `SPRITE_STACK_DEPTH_MODEL` picks another). Follows the drawing rather than the mannequin. | `torch` and `transformers` from PyPI (about 1 GB with what they pull in), and the model from Hugging Face (about 100 MB, downloaded to `~/.cache/huggingface` on first use) |
 
 ```bash
 python3 sprite-stack-person/scripts/build_voxels.py firefighter.json --depth simple
-python3 sprite-stack-person/scripts/make_views.py firefighter.json --depth detailed   # writes *_depth_est.png
-python3 sprite-stack-person/scripts/build_voxels.py firefighter.json --depth detailed
+~/.venvs/sprite-depth/bin/python sprite-stack-person/scripts/make_views.py firefighter.json --depth detailed   # writes *_depth_est.png
+~/.venvs/sprite-depth/bin/python sprite-stack-person/scripts/build_voxels.py firefighter.json --depth detailed
 ```
+
+For `detailed`, install the packages, preferably in a virtual environment, and run both scripts with its Python (tested with Python 3.12, torch 2.15, transformers 5.26):
+
+```bash
+python3 -m venv ~/.venvs/sprite-depth
+~/.venvs/sprite-depth/bin/python -m pip install torch transformers pillow numpy
+```
+
+The first run downloads the model and takes about 40 seconds; after that it takes a few seconds per character.
 
 Start with `none`. The side outline already fixes most of the shape; `simple` and `detailed` mostly change the curve of the chest, the face and the back. Without the packages, `detailed` prints how to install them and stops before drawing anything. No depth images are generated with GPT Image any more.
 

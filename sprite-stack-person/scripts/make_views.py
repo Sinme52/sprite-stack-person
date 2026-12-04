@@ -39,8 +39,14 @@ which needs two Python packages that are not installed here:
 
   python3 -m pip install torch transformers
 
-(PyTorch and Hugging Face transformers: a few hundred MB on disk; the model itself, about 100 MB, is downloaded
-to ~/.cache/huggingface the first time. SPRITE_STACK_DEPTH_MODEL picks another depth-estimation model.)
+(PyTorch and Hugging Face transformers from PyPI: about 1 GB on disk with what they pull in. The model itself,
+about 100 MB, is downloaded from Hugging Face to ~/.cache/huggingface the first time. SPRITE_STACK_DEPTH_MODEL picks
+another depth-estimation model.) To keep them apart from your other Python packages, use a virtual environment:
+
+  python3 -m venv ~/.venvs/sprite-depth
+  ~/.venvs/sprite-depth/bin/python -m pip install torch transformers pillow numpy
+
+and run make_views.py and build_voxels.py with ~/.venvs/sprite-depth/bin/python.
 Or use "depth": "simple" (the mannequin's depth, nothing to install) or "none" (the default)."""
 OUTLINE = """You are given three images.
 IMAGE 1 is the CHARACTER reference, seen from the FRONT. We will see this character from BEHIND, so draw its back: the back of the head and hair, the back of the clothes, the heels. Because we look from behind, everything on the character's own right side now appears on the OTHER side of the picture; IMAGE 3 shows exactly where every part goes. Copy this character exactly: identical hairstyle and hair color, outfit, colors, body proportions and build, accessories and anything it carries, and the same art style and rendering quality.

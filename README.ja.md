@@ -81,13 +81,22 @@ Claude に「若い消防士を Sprite Stacking のキャラにして」のよ�
 |---|---|---|
 | `none`（既定） | 深度を使いません。横の絵の輪郭と `round` だけで形を決めます。1 つの行に 2 つの部分があるとき、どちらが前か（歩く姿の前の脚）は人形で決めます。 | 追加なし |
 | `simple`（簡易） | ポーズ人形の深度（`doll/front.depth.png`、`doll/back.depth.png`）を、キャラの輪郭に合わせて使います。体は人形の形に沿います。人形より外の所（頭巾、広がった上着）は、いちばん近い人形の値を使います。 | 追加なし |
-| `detailed`（詳しい） | 深度推定のモデル（[Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf)。`SPRITE_STACK_DEPTH_MODEL` で別のモデルも可）で、`front.png` と `back.png` から深度を推定します。人形ではなく、絵に沿います。 | `python3 -m pip install torch transformers`（数百 MB）と、モデル（100 MB ほど。初回に `~/.cache/huggingface` へ落とします） |
+| `detailed`（詳しい） | 深度推定のモデル（[Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf)。`SPRITE_STACK_DEPTH_MODEL` で別のモデルも可）で、`front.png` と `back.png` から深度を推定します。人形ではなく、絵に沿います。 | PyPI の `torch` と `transformers`（一緒に入る物を合わせて 1 GB ほど）と、Hugging Face のモデル（100 MB ほど。初回に `~/.cache/huggingface` へ落とします） |
 
 ```bash
 python3 sprite-stack-person/scripts/build_voxels.py firefighter.json --depth simple
-python3 sprite-stack-person/scripts/make_views.py firefighter.json --depth detailed   # *_depth_est.png を作る
-python3 sprite-stack-person/scripts/build_voxels.py firefighter.json --depth detailed
+~/.venvs/sprite-depth/bin/python sprite-stack-person/scripts/make_views.py firefighter.json --depth detailed   # *_depth_est.png を作る
+~/.venvs/sprite-depth/bin/python sprite-stack-person/scripts/build_voxels.py firefighter.json --depth detailed
 ```
+
+`detailed` のパッケージは、仮想環境に入れて、2 つのスクリプトをその Python で動かすのがおすすめです（Python 3.12、torch 2.15、transformers 5.26 で確かめました）。
+
+```bash
+python3 -m venv ~/.venvs/sprite-depth
+~/.venvs/sprite-depth/bin/python -m pip install torch transformers pillow numpy
+```
+
+初回はモデルを落とすので 40 秒ほど、2 回目からは 1 人数秒です。
 
 まずは `none` で作ってください。形の大部分は横の絵の輪郭で決まり、`simple` と `detailed` で変わるのは、主に胸・顔・背中の丸みです。パッケージが無いとき、`detailed` は入れ方を表示して、絵を描く前に止まります。GPT Image で深度の絵を描くことは、もうしません。
 

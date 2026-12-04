@@ -112,10 +112,12 @@ python3 $SKILL/scripts/build_voxels.py firefighter.json
 |---|---|---|
 | `none`（既定） | 深度を使わない。横の絵の輪郭と `round` だけ。1 行に 2 つの部分があるときの前後（歩く姿の前の脚）は人形で決める | 追加なし |
 | `simple`（簡易） | ポーズ人形の深度（`doll/front.depth.png`、`back.depth.png`）を、キャラの輪郭に合わせて使う。人形より外（頭巾、広がった上着）は近い値で埋める | 追加なし |
-| `detailed`（詳しい） | 深度推定のモデル（既定は `depth-anything/Depth-Anything-V2-Small-hf`。`SPRITE_STACK_DEPTH_MODEL` で変更）で、`front.png`・`back.png` から推定する。`make_views.py --depth detailed` が `*_depth_est.png` を作る | Python の `torch` と `transformers`（数百 MB）、モデル（100 MB ほど、初回に `~/.cache/huggingface` へ） |
+| `detailed`（詳しい） | 深度推定のモデル（既定は `depth-anything/Depth-Anything-V2-Small-hf`。`SPRITE_STACK_DEPTH_MODEL` で変更）で、`front.png`・`back.png` から推定する。`make_views.py --depth detailed` が `*_depth_est.png` を作る | PyPI の `torch` と `transformers`（一緒に入る物と合わせて 1 GB ほど）、Hugging Face のモデル（100 MB ほど、初回に `~/.cache/huggingface` へ） |
 
 - まず `none` で作る。形の大部分は横の絵の輪郭で決まる。`simple` と `detailed` で変わるのは、主に胸・顔・背中の丸み。
 - `detailed` に要るパッケージが無いと、`make_views.py` は入れ方を表示して、絵を描く前に止まる。
+- 入れるときは仮想環境にする（`python3 -m venv ~/.venvs/sprite-depth` のあと `~/.venvs/sprite-depth/bin/python -m pip install torch transformers pillow numpy`）。2 つのスクリプトを、その Python で動かす。初回はモデルを落とすので 40 秒ほどかかる。
+- 推定した深度（`*_depth_est.png`）を Read で見る。頭巾のふちが顔より白く（手前）、後ろの絵では前に出した腕が暗い（奥）はず。
 - **パッケージやモデルは、ユーザーの許可を得てから入れる。** 何を（`torch`、`transformers`、モデル名）、どこから（PyPI、Hugging Face）、どれくらいの大きさか、を示して聞く。許可が無ければ `simple` か `none` で作る。
 
 ### 5. 見て直す
