@@ -1,0 +1,15 @@
+{
+  "name": "stand-open",
+  "intent": "standing straight and relaxed, feet a little apart, both arms hanging down a little away from the body so there is a gap between each arm and the body, empty hands",
+  "camera": { "view": "front", "elevation": 0 },
+  "joints": {
+    "leftShoulder": { "raise": 16, "dir": 90 },
+    "rightShoulder": { "raise": 16, "dir": 90 },
+    "leftElbow": { "bend": 6 },
+    "rightElbow": { "bend": 6 },
+    "leftWrist": { "grip": 20 },
+    "rightWrist": { "grip": 20 },
+    "leftHip": { "raise": 5, "dir": 90 },
+    "rightHip": { "raise": 5, "dir": 90 }
+  }
+}
