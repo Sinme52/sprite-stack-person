@@ -28,6 +28,8 @@ DEFAULTS = {
         'recess': 1.0,            # hollows are at most this deep, so faces in hoods do not vanish
         'round': 0.35,            # round the cross-section: edges of a row are thinner (0 = off, 1 = box)
         'loose': True,            # small blobs beside the body (arms, held items) keep their own thickness
+        'side_paint': True,       # paint the faces that look left or right from the side picture (else they show the
+                                  # front and back pictures' outlines as dark stripes)
         'colors': 40,             # palette size (glowing voxels get up to 6 more)
         'glow': 'none',           # none | eyes (red) | eyes_y (yellow) | lava (orange cracks) | lamp (a warm light high up)
         'squeeze': True,          # a figure wider than the box is narrowed (and made thinner) to fit

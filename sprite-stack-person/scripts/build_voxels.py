@@ -24,6 +24,8 @@ How it works: each pixel of the front picture becomes a rod from the front to th
     picture shows more blobs than the front picture, the body keeps the blob nearest the middle).
   - The front half takes its color from the front picture, the back half from the back picture, and the inside from
     the side picture (so an arm reaching forward is not painted with the color of the fist at its tip).
+  - Faces that look to the left or right are then painted from the side picture ("side_paint"): the front and back
+    pictures only have their outlines there, which showed as dark stripes from the side.
   - Where the mannequin's lines of sight pass through an arm and then the chest, a gap is kept between them
     (from the shoulders down: the head is left alone).
 Needs Python 3, Pillow, numpy.
@@ -160,7 +162,7 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx, rank):
     sb = bbox(side[..., 3] > 128)
     nsx = int(round((sb[2] - sb[0]) / (sb[3] - sb[1]) * nz))
     sa = resample(premul(side), sb, (nsx, nz), 'area'); socc = sa[..., 3] > 110
-    scol = dict(col=sa[..., :3] / np.maximum(sa[..., 3:4] / 255, 0.05), ok=sa[..., 3] > 60, nsx=nsx)
+    scol = dict(col=sa[..., :3] / np.maximum(sa[..., 3:4] / 255, 0.05), ok=sa[..., 3] > 60, solid=sa[..., 3] > 150, nsx=nsx)
     legs = np.nonzero(socc[int(nz * 0.85):])[1]; c_leg = legs.mean() if len(legs) else nsx / 2; scol['c_leg'] = c_leg   # the feet are the front-back middle
     tox = lambda k: cx + (c_leg - k)
     XF, XB = XF.copy(), XB.copy(); K = 3.0; lab = -np.ones((nz, ny), np.int32); scol['segs'] = []
@@ -389,6 +391,49 @@ def doll_arms(D, occ, ma=0.7, mt=1.0):
     return grow
 
 
+def side_paint(vol, cols, glows, scol, nz, cx, sq, jtop, far=90):
+    """Paint the faces that look to the left or right with the side picture's colors.
+    The front half of a rod is painted from the front picture and the back half from the back picture, so the voxels
+    at the left and right edges of the figure carry those pictures' outlines: seen from the side, the figure was
+    striped with dark lines. For every (layer, front-back position), the outermost voxel on each side whose face points
+    more sideways than to the front or back (the gradient of the blurred shape) takes the color the side picture shows
+    there; the left side uses the same picture, mirrored. Faces that point to the front or back keep their color.
+    Above the shoulders (rows above `jtop`) the side picture is always taken: hair that falls over the cheek is only
+    in the side picture. Below them, an arm hangs beside the body, and the voxel arm is thicker front-to-back than the
+    arm drawn in the side picture: its edges would pick up what is beside the arm there (the trousers). There, a
+    color the part does not have (none of the 3 most common colors, in steps of 32, of the front and back faces within
+    `reach` columns (half an arm's width) in that layer is within `far`) is replaced by the most common of those colors.
+    Glowing voxels are left alone."""
+    occ = vol >= 0
+    f = np.pad(occ.astype(np.float32), 3)
+    for ax in range(3): f = sum(np.roll(f, k, ax) for k in range(-2, 3)) / 5
+    f = f[3:-3, 3:-3, 3:-3]
+    sideways = np.abs(np.gradient(f, axis=1)) >= np.abs(np.gradient(f, axis=2))
+    old = np.array(cols, np.float32); FH, FW = vol.shape[1:]; n = 0
+    reach = max(1, int(round(occ.any((0, 2)).sum() / 14)))   # half an arm's width: 1 column for a figure 18 wide, 2 for 29
+    for z in range(nz):
+        j = nz - 1 - z; row = occ[z].any(1)
+        for x in range(FW):
+            kk = int(round(scol['c_leg'] - (x - cx) / sq))
+            if not (0 <= kk < scol['nsx'] and scol['solid'][j, kk]): continue
+            ys = np.nonzero(occ[z, :, x])[0]
+            if not len(ys): continue
+            for y in {int(ys[0]), int(ys[-1])}:
+                t = vol[z, y, x]
+                if glows[t] or not sideways[z, y, x]: continue
+                c = scol['col'][j, kk]
+                if j >= jtop:
+                    lo = hi = y   # this part alone: the columns it fills in this layer, at most `reach` to each side
+                    while lo > max(0, y - reach) and row[lo - 1]: lo -= 1
+                    while hi < min(FH - 1, y + reach) and row[hi + 1]: hi += 1
+                    ends = [vol[z, yy, xs[e]] for yy in range(lo, hi + 1) for xs in [np.nonzero(occ[z, yy])[0]] if len(xs) for e in (0, -1)]
+                    near = old[ends]; key = (near // 32).astype(np.int64) @ np.array([64, 8, 1]); keys, cnt = np.unique(key, return_counts=True)
+                    main = [near[key == k].mean(0) for k in keys[np.argsort(-cnt)[:3]]]
+                    if min(np.abs(q - c).sum() for q in main) > far: c = main[0]
+                cols[t] = tuple(np.clip(c, 0, 255).astype(int)); n += 1
+    return n
+
+
 def build(cfg):
     d = C.work(cfg); B = cfg['build']
     FW, FH, FL = B['grid']
@@ -458,8 +503,10 @@ def build(cfg):
             half = (i1 - i0) * 0.45; XF[j0:j1, i0:i1] = cx + half; XB[j0:j1, i0:i1] = cx - half
     if sq < 1: XF, XB = cx + (XF - cx) * sq, cx + (XB - cx) * sq
     allow, hands, arms = None, None, {}
+    jtop = int(0.3 * nz)   # the first row below the shoulders (side_paint)
     if (d / 'doll' / 'rays.json').exists():
         D = Doll(d, fbox, nz, ny, cx, sq); allow, hands = doll_allow(D), D.where()
+        jtop = next((j for j in range(nz) if D.v(j) >= D.top), nz)
         if B['doll_arms']: arms = doll_arms(D, occ)
         caps, backs = head_caps(D, occ, XF, XB, arms, scol and scol['segs'])
         for (j, i), cap in caps.items():   # the head stops at its own front, not at the hand's
@@ -491,6 +538,7 @@ def build(cfg):
                     if 0 <= kk < scol['nsx'] and scol['ok'][j, kk]: c = tuple(np.clip(scol['col'][j, kk], 0, 255).astype(int))
                 if gl and kind in GLOWC: c = GLOWC[kind]
                 vol[z, y, x] = len(cols); cols.append(c); glows.append(gl)
+    if scol is not None and B['side_paint'] and cols: side_paint(vol, cols, glows, scol, nz, cx, sq, jtop)
     cols = np.array(cols, np.uint8); glows = np.array(glows)
     pal, lut = [], np.zeros(len(cols), np.int32)
     for flag, n in ((False, B['colors']), (True, 6)):

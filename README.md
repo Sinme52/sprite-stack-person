@@ -13,6 +13,7 @@ Each pixel of the front picture becomes a rod through the figure, from front to 
 - The side picture's outline sets how far each rod reaches to the front and the back. Depth, if you turn it on, shapes the front and back surfaces within that (see [Depth](#depth)).
 - The outline of the side picture fixes where each part sits front-to-back. Parts are paired frontmost to frontmost; but when the side picture shows a part the front picture's row does not (a lantern held up beside the head), the body keeps the body's place instead of being moved out to the lantern.
 - The front half is colored from the front picture, the back half from the back picture, the inside from the side picture.
+- Faces that look to the left or right are then painted from the side picture. The front and back pictures only have their outlines there, which would show as dark stripes from the side.
 - When the arms are held in front of the body, a 3D mannequin's lines of sight keep a gap between arm and chest. This applies from the shoulders down only: a hood or hair is always bigger than the mannequin's head.
 - A raised arm is cut out along the mannequin's arm, so a hand next to the hood stays a hand instead of a head-deep plate. In rows where the arm or a held lantern is in front of the face, the face is kept no further forward than the rows above it, and the arm and lantern stay in front of the face instead of joining it as one block. This also covers rows near the hand where the side picture merges a lantern with the face but the mannequin's hand is a little higher or lower.
 
