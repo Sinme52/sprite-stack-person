@@ -11,7 +11,7 @@ description: 人物の説明や画像からSprite Stacking用のボクセル人�
 
 - `$SKILL` はこのSKILL.mdのあるフォルダ。実際の配置から解決し、作業ディレクトリからコマンドを実行する。
 - Python 3.9以上、Pillow、numpy、Node.js 20以上、Pose DollとそのPlaywright・Chromiumを使う。Pose DollのSKILL.mdを読み、既存環境を使う。
-- `pose-doll_dir()` は作業ディレクトリと親の `.agents/skills/`、`.codex/skills/`、`pose-doll/chatgpt/pose-doll/`、個人スキルを探す。見つからなければ `POSE_DOLL` にスキルの絶対パスを指定する。`POSE_DOLL_PLAYWRIGHT` はPlaywrightを導入済みのフォルダ。
+- `pose-doll_dir()` は作業ディレクトリと親の `.agents/skills/`、`.codex/skills/`、`pose-doll/build/chatgpt/pose-doll/`（pose-dollリポジトリで組み立てたChatGPT版）、個人スキルを探す。同梱のポーズやポーズJSONを使う組み立て直し（`build_voxels.py`、`estimate_depth.py`）はPose Dollなしで動く。見つからなければ `POSE_DOLL` にスキルの絶対パスを指定する。`POSE_DOLL_PLAYWRIGHT` はPlaywrightを導入済みのフォルダ。
 - 既存のgpt-imageスキルがあれば読み、その内蔵画像生成の手順に従う。画像API、APIキー、`gpt_image.py` は使わない。内蔵ツールがなければ理由を伝え、作成できた参照素材と依頼JSONを渡す。
 - ブラウザやローカルサーバーが実行環境で禁止されていたら、その制約を伝える。描画済みとは報告しない。
 - 出力は `./sprite-stack-out/<name>/`。変更には `SPRITE_STACK_OUT` を使う。スキルのフォルダに出力や依存パッケージを書かない。

@@ -153,6 +153,29 @@ class NativeWorkflow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'IoU'):
             B.build(self.cfg)
 
+    def test_own_pose_resolves_without_pose_doll(self):
+        empty = self.root / 'nowhere'
+        empty.mkdir()
+        with patch.dict(os.environ, {'HOME': str(empty), 'CODEX_HOME': str(empty / '.codex')}), \
+                patch.object(Path, 'cwd', return_value=empty):
+            os.environ.pop('POSE_DOLL')
+            self.assertEqual(C.pose_source(self.cfg), C.SKILL / 'poses/stand-open.json')
+            W.fingerprint(self.cfg)
+            with self.assertRaises(SystemExit):
+                C.pose_source({**self.cfg, 'pose': 'a-pose-doll-preset'})
+
+    def test_finds_assembled_pose_doll_in_a_clone(self):
+        work = self.root / 'project'
+        built = self.root / 'pose-doll/build/chatgpt/pose-doll'
+        (built / 'scripts').mkdir(parents=True)
+        (built / 'SKILL.md').write_text('fixture')
+        (built / 'scripts/render.mjs').write_text('// fixture')
+        work.mkdir()
+        with patch.dict(os.environ, {'HOME': str(self.root / 'nohome'), 'CODEX_HOME': str(self.root / 'nohome/.codex')}), \
+                patch.object(Path, 'cwd', return_value=work):
+            os.environ.pop('POSE_DOLL')
+            self.assertEqual(C.pose_doll_dir(), built.resolve())
+
     def test_missing_inputs_fail_before_build(self):
         M.prepare(self.cfg)
         with self.assertRaisesRegex(ValueError, 'missing inputs'):

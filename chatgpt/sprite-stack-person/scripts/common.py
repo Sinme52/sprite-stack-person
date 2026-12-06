@@ -115,7 +115,7 @@ def pose_doll_dir():
     pats = []
     for root in roots:
         pats += [root / '.agents/skills/pose-doll', root / '.codex/skills/pose-doll',
-                 root / 'pose-doll/chatgpt/pose-doll', root / 'pose-doll']
+                 root / 'pose-doll/build/chatgpt/pose-doll', root / 'pose-doll']   # a pose-doll clone's assembled ChatGPT edition
     codex = Path(os.environ.get('CODEX_HOME', home / '.codex'))
     pats += [home / '.agents/skills/pose-doll', codex / 'skills/pose-doll',
              codex / 'skills/remote-skills/*', home / '.claude/skills/pose-doll']
@@ -127,10 +127,13 @@ def pose_doll_dir():
 
 def pose_source(cfg):
     p = cfg['pose']
-    cands = [rel(cfg, p), str(SKILL / 'poses' / f'{p}.json'), str(pose_doll_dir() / 'scripts' / 'poses' / f'{p}.json')]
-    src = next((c for c in cands if c and os.path.exists(c)), None)
-    if not src: sys.exit(f'pose not found: {p}')
-    return Path(src)
+    for c in (rel(cfg, p), str(SKILL / 'poses' / f'{p}.json')):
+        if c and os.path.exists(c): return Path(c)
+    # Only a pose-doll preset needs pose-doll: a pose file or one of this skill's poses must resolve without it,
+    # so that build_voxels.py and estimate_depth.py still run where pose-doll is not installed.
+    src = pose_doll_dir() / 'scripts' / 'poses' / f'{p}.json'
+    if not src.exists(): sys.exit(f'pose not found: {p}')
+    return src
 
 
 def pose_file(cfg, d):
