@@ -1,0 +1,40 @@
+{
+  "name": "aim-forward",
+  "intent": "an adult standing still with feet a little apart, both arms stretched forward at chest height and both fists together in front of the chest; the hands are empty",
+  "camera": {
+    "view": "front"
+  },
+  "joints": {
+    "rightShoulder": {
+      "raise": 76,
+      "dir": -28
+    },
+    "rightElbow": {
+      "bend": 12
+    },
+    "rightWrist": {
+      "grip": 70
+    },
+    "leftShoulder": {
+      "raise": 76,
+      "dir": -28
+    },
+    "leftElbow": {
+      "bend": 12
+    },
+    "leftWrist": {
+      "grip": 70
+    },
+    "leftHip": {
+      "raise": 4,
+      "dir": 90
+    },
+    "rightHip": {
+      "raise": 4,
+      "dir": 90
+    },
+    "head": {
+      "nod": -2
+    }
+  }
+}

@@ -1,5 +1,22 @@
 # sprite-stack-person
 
+## ChatGPT / Codex edition
+
+The native-image-tool port is in [`chatgpt/sprite-stack-person/`](chatgpt/sprite-stack-person/). See its [SKILL.md](chatgpt/sprite-stack-person/SKILL.md) for the full workflow. The original Claude edition remains in `sprite-stack-person/`.
+
+- Uses the existing ChatGPT Pose Doll skill and native image generation, following the gpt-image workflow. No image API or API key is required.
+- `make_views.py` prepares staged request JSON; generate each image with the native tool, export it to a separate local file, then import it with `--stage ref|front|side|back --import-image /path/to/result.png`. The script never invokes an image generator.
+- Validates the mirrored back silhouette, then builds the same slice sheet, voxel JSON and review images. Replaced inputs archive their dependent outputs.
+- `none` and `simple` depth need no extra model. Detailed estimation is optional and uses cached models unless downloading is explicitly enabled.
+
+Copy the complete `chatgpt/sprite-stack-person` folder into a project skill location such as `.agents/skills/sprite-stack-person`. Set `POSE_DOLL` if it cannot be discovered. Rendering requires Node.js, Playwright, Chromium and an environment that permits the local rendering server.
+
+Offline integration tests: `python3 -m unittest discover -s tests -v` (Python, Pillow and numpy required). These use mannequin fixtures and do not test native image generation or live browser rendering.
+
+---
+
+## Claude edition
+
 [日本語](README.ja.md)
 
 A Claude skill that turns a character — a text description or one picture — into a voxel figure for **sprite stacking** (drawing a model as a pile of horizontal slices, each shifted up a little, so it can turn smoothly in any direction without a 3D model).

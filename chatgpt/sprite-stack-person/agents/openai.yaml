@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sprite Stack人物"
+  short_description: "人物画像から輪切りPNGとボクセルデータを作るChatGPT向けスキル"
+  default_prompt: "$sprite-stack-person を使って、この人物をSprite Stacking用のキャラクターにしてください。"

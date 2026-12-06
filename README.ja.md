@@ -2,6 +2,23 @@
 
 [English](README.md)
 
+## ChatGPT / Codex版
+
+ChatGPT向けの移植版は [`chatgpt/sprite-stack-person/`](chatgpt/sprite-stack-person/) にあります。使い方は [ChatGPT版SKILL.md](chatgpt/sprite-stack-person/SKILL.md) を参照してください。元のClaude版は引き続き `sprite-stack-person/` にあります。
+
+- 既存のChatGPT版Pose Dollと内蔵画像生成（gpt-imageの手順）を使います。画像APIやAPIキーは不要です。
+- `make_views.py` が画像生成用の依頼JSONを出し、内蔵ツールで生成した画像を `--stage ref|front|side|back --import-image /path/to/result.png` で順に取り込みます。スクリプト自体は画像生成を呼びません。
+- 後ろの輪郭を検査し、`build_voxels.py` で従来と同じ `slices.png`・`model.json` と確認画像を出力します。
+- 画像の差し替え時は依存する古い結果を退避します。深度は `none` / `simple` が追加モデルなしで使えます。
+
+スキルとして配置する場合は `chatgpt/sprite-stack-person` フォルダ一式をプロジェクトの `.agents/skills/sprite-stack-person` などへコピーしてください。Pose Dollの場所を自動検出できなければ `POSE_DOLL` で指定します。Node.js・Playwright・Chromiumと、ローカル描画を許可する実行環境が必要です。
+
+オフラインの処理テスト: `python3 -m unittest discover -s tests -v`（Python、Pillow、numpyが必要）。描画素材には検証用データを使い、画像生成・ブラウザの実描画はこのテストに含みません。
+
+---
+
+## Claude版
+
 人物キャラクタを、文章の説明か 1 枚の絵から、**Sprite Stacking** 用のボクセル人形にする Claude のスキルです。Sprite Stacking は、立体を高さごとの輪切りの絵にして、1 層ごとに少しずつずらして重ねる描き方です。3D モデルが無くても、どの向きにも滑らかに回せます。
 
 ![左から：立ち絵、ポーズを取った前・右横・後ろの絵、前と後ろの深度（前の版で描いたもの。いまの深度は選んで使う）、8 つの向きから見たボクセル人形](docs/example-firefighter.jpg)
