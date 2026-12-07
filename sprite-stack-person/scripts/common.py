@@ -30,6 +30,9 @@ DEFAULTS = {
         'loose': True,            # small blobs beside the body (arms, held items) keep their own thickness
         'side_paint': True,       # paint the faces that look left or right from the side picture (else they show the
                                   # front and back pictures' outlines as dark stripes)
+        'side_rods': True,        # add left-right rods where only the side picture shows the figure (a ponytail, a ribbon)
+        'paint': 'facing',        # facing: each visible face takes the color of the picture that faces it most squarely;
+                                  # halves: the front half of each rod from the front picture, the back half from the back
         'colors': 40,             # palette size (glowing voxels get up to 6 more)
         'glow': 'none',           # none | eyes (red) | eyes_y (yellow) | lava (orange cracks) | lamp (a warm light high up)
         'squeeze': True,          # a figure wider than the box is narrowed (and made thinner) to fit

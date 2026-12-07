@@ -22,10 +22,14 @@ How it works: each pixel of the front picture becomes a rod from the front to th
   - The side picture's outline fixes where each part sits front-to-back (blobs in a row of the front picture are
     matched to blobs in the same row of the side picture; the nearest in depth is the frontmost; when the side
     picture shows more blobs than the front picture, the body keeps the blob nearest the middle).
-  - The front half takes its color from the front picture, the back half from the back picture, and the inside from
-    the side picture (so an arm reaching forward is not painted with the color of the fist at its tip).
-  - Faces that look to the left or right are then painted from the side picture ("side_paint"): the front and back
-    pictures only have their outlines there, which showed as dark stripes from the side.
+  - Parts that only the side picture shows (a ponytail behind the head, a ribbon) get rods of their own, running left to
+    right, as long as the side picture's span is deep ("side_rods").
+  - Every face that a picture sees takes the color of the picture that faces it most squarely ("paint": "facing"): the
+    front picture for faces looking forward, the side picture (mirrored for the left) for faces looking sideways. A
+    face a picture does not see never takes its color (the chest behind a hanging arm, seen from the front). The inside
+    takes the side picture's color (so an arm reaching forward is not painted with the color of the fist at its tip).
+    "paint": "halves" is the older way: the front half of each rod from the front picture, the back half from the
+    back picture, then the faces that look sideways from the side picture ("side_paint").
   - Where the mannequin's lines of sight pass through an arm and then the chest, a gap is kept between them
     (from the shoulders down: the head is left alone).
 Needs Python 3, Pillow, numpy.
@@ -162,7 +166,7 @@ def side_bars(d, B, nz, ny, occ, fdn, bdn, XF, XB, cx, rank):
     sb = bbox(side[..., 3] > 128)
     nsx = int(round((sb[2] - sb[0]) / (sb[3] - sb[1]) * nz))
     sa = resample(premul(side), sb, (nsx, nz), 'area'); socc = sa[..., 3] > 110
-    scol = dict(col=sa[..., :3] / np.maximum(sa[..., 3:4] / 255, 0.05), ok=sa[..., 3] > 60, solid=sa[..., 3] > 150, nsx=nsx)
+    scol = dict(col=sa[..., :3] / np.maximum(sa[..., 3:4] / 255, 0.05), ok=sa[..., 3] > 60, solid=sa[..., 3] > 150, occ=socc, nsx=nsx)
     legs = np.nonzero(socc[int(nz * 0.85):])[1]; c_leg = legs.mean() if len(legs) else nsx / 2; scol['c_leg'] = c_leg   # the feet are the front-back middle
     tox = lambda k: cx + (c_leg - k)
     XF, XB = XF.copy(), XB.copy(); K = 3.0; lab = -np.ones((nz, ny), np.int32); scol['segs'] = []
@@ -405,14 +409,11 @@ def side_paint(vol, cols, glows, scol, nz, cx, sq, jtop, far=90):
     `reach` columns (half an arm's width) in that layer is within `far`) is replaced by the most common of those colors.
     Glowing voxels are left alone."""
     occ = vol >= 0
-    f = np.pad(occ.astype(np.float32), 3)
-    for ax in range(3): f = sum(np.roll(f, k, ax) for k in range(-2, 3)) / 5
-    f = f[3:-3, 3:-3, 3:-3]
-    sideways = np.abs(np.gradient(f, axis=1)) >= np.abs(np.gradient(f, axis=2))
-    old = np.array(cols, np.float32); FH, FW = vol.shape[1:]; n = 0
-    reach = max(1, int(round(occ.any((0, 2)).sum() / 14)))   # half an arm's width: 1 column for a figure 18 wide, 2 for 29
+    sideways = np.abs(normals(occ)[1]) >= np.abs(normals(occ)[0])
+    pick = side_picker(vol, cols, scol, jtop, far)
+    FW = vol.shape[2]; n = 0
     for z in range(nz):
-        j = nz - 1 - z; row = occ[z].any(1)
+        j = nz - 1 - z
         for x in range(FW):
             kk = int(round(scol['c_leg'] - (x - cx) / sq))
             if not (0 <= kk < scol['nsx'] and scol['solid'][j, kk]): continue
@@ -421,17 +422,130 @@ def side_paint(vol, cols, glows, scol, nz, cx, sq, jtop, far=90):
             for y in {int(ys[0]), int(ys[-1])}:
                 t = vol[z, y, x]
                 if glows[t] or not sideways[z, y, x]: continue
-                c = scol['col'][j, kk]
-                if j >= jtop:
-                    lo = hi = y   # this part alone: the columns it fills in this layer, at most `reach` to each side
-                    while lo > max(0, y - reach) and row[lo - 1]: lo -= 1
-                    while hi < min(FH - 1, y + reach) and row[hi + 1]: hi += 1
-                    ends = [vol[z, yy, xs[e]] for yy in range(lo, hi + 1) for xs in [np.nonzero(occ[z, yy])[0]] if len(xs) for e in (0, -1)]
-                    near = old[ends]; key = (near // 32).astype(np.int64) @ np.array([64, 8, 1]); keys, cnt = np.unique(key, return_counts=True)
-                    main = [near[key == k].mean(0) for k in keys[np.argsort(-cnt)[:3]]]
-                    if min(np.abs(q - c).sum() for q in main) > far: c = main[0]
-                cols[t] = tuple(np.clip(c, 0, 255).astype(int)); n += 1
+                cols[t] = pick(z, y, j, scol['col'][j, kk]); n += 1
     return n
+
+
+def normals(occ):
+    """Outward normal of the blurred shape, front-back (x) and left-right (y) parts."""
+    f = np.pad(occ.astype(np.float32), 3)
+    for ax in range(3): f = sum(np.roll(f, k, ax) for k in range(-2, 3)) / 5
+    f = f[3:-3, 3:-3, 3:-3]
+    return -np.gradient(f, axis=2), -np.gradient(f, axis=1)
+
+
+def side_picker(vol, cols, scol, jtop, far):
+    """The side picture's color for a voxel on the left or right surface, with the fix for arms below the shoulders
+    (see side_paint)."""
+    occ = vol >= 0; old = np.array(cols, np.float32); FH = vol.shape[1]
+    reach = max(1, int(round(occ.any((0, 2)).sum() / 14)))   # half an arm's width: 1 column for a figure 18 wide, 2 for 29
+    def pick(z, y, j, c):
+        if j >= jtop:
+            row = occ[z].any(1)
+            lo = hi = y   # this part alone: the columns it fills in this layer, at most `reach` to each side
+            while lo > max(0, y - reach) and row[lo - 1]: lo -= 1
+            while hi < min(FH - 1, y + reach) and row[hi + 1]: hi += 1
+            ends = [vol[z, yy, xs[e]] for yy in range(lo, hi + 1) for xs in [np.nonzero(occ[z, yy])[0]] if len(xs) for e in (0, -1)]
+            near = old[ends]; key = (near // 32).astype(np.int64) @ np.array([64, 8, 1]); keys, cnt = np.unique(key, return_counts=True)
+            main = [near[key == k].mean(0) for k in keys[np.argsort(-cnt)[:3]]]
+            if min(np.abs(q - c).sum() for q in main) > far: c = main[0]
+        return tuple(np.clip(c, 0, 255).astype(int))
+    return pick
+
+
+def side_rods(vol, cols, glows, scol, occ, nz, ny, y0, cx, sq, rnd, hands=None):
+    """Rods from the side picture, running left-right: parts that only the side picture shows (a ponytail behind the
+    head, a ribbon at the back of the neck, a nose or a visor) were missing, because each row of the front picture keeps
+    only one span of the side picture per blob. Where the side picture shows the figure at a front-back position that
+    has no voxel at all in that layer, a rod is added there. It is as long, left to right, as the side picture's span is
+    deep (a round cross-section, rounded like "round"), and never outside the front picture's outline. It is centered on
+    the voxels nearest to it front-to-back in that layer (a ponytail hangs behind the middle of the head, a visor in front
+    of it), except in front of the body near the mannequin's hands (`hands`: columns and rows of the front picture): a
+    hand or a lantern held forward is beside the head, not in front of the face, so the rod is centered on the nearest
+    hand's column there. Rods that do not touch the rest of the figure are dropped when they make only a small speck (half
+    a percent of the figure): a hand placed beside the head where the arm is not. Returns how many voxels were added."""
+    FL, FH, FW = vol.shape; n = 0; color = {}
+    for j in range(nz):
+        z = nz - 1 - j
+        inside = np.zeros(FH, bool)
+        for i in np.nonzero(occ[j])[0]: inside[y0 + ny - 1 - i] = True
+        have = vol[z] >= 0; xs_have = np.nonzero(have.any(0))[0]
+        if not inside.any() or not len(xs_have): continue
+        new = []
+        for k0, k1 in runs(scol['occ'][j], gap=1):
+            half = (k1 - k0) / 2
+            for k in range(k0, k1):
+                x = int(round(cx + (scol['c_leg'] - k) * sq))
+                if not 0 <= x < FW or have[:, x].any(): continue
+                u = (k + 0.5 - (k0 + half)) / half
+                h = half * sq * max(rnd, np.sqrt(max(0.0, 1 - u * u))) if rnd else half * sq
+                xn = xs_have[np.abs(xs_have - x).argmin()]
+                yc = np.nonzero(have[:, xn])[0].mean()
+                near = [h for h in hands or [] if abs(h[1] - j) <= 0.12 * nz]
+                if near and x > xn: yc = y0 + ny - min(near, key=lambda h: abs(h[1] - j))[0]
+                for y in range(int(np.floor(yc - h + 0.5)), int(np.ceil(yc + h - 0.5)) + 1):
+                    if 0 <= y < FH and inside[y]: new.append((y, x, scol['col'][j, k]))
+        for y, x, c in new:
+            if vol[z, y, x] == -1: vol[z, y, x] = -2; color[(z, y, x)] = c
+    seen = vol >= 0; q = deque(zip(*np.nonzero(seen)))   # keep the new voxels that touch the figure
+    while q:
+        z, y, x = q.popleft()
+        for dz, dy, dx in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            p = (z + dz, y + dy, x + dx)
+            if 0 <= p[0] < FL and 0 <= p[1] < FH and 0 <= p[2] < FW and vol[p] == -2 and not seen[p]: seen[p] = True; q.append(p)
+    rest = {p for p in color if not seen[p]}; big = max(8, 0.005 * int((vol >= 0).sum()))
+    while rest:   # a piece on its own is kept when it is big (a lantern held out in front), small specks are dropped
+        part = [rest.pop()]; q = deque(part)
+        while q:
+            z, y, x = q.popleft()
+            for dz in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        p = (z + dz, y + dy, x + dx)
+                        if p in rest: rest.remove(p); q.append(p); part.append(p)
+        if len(part) >= big:
+            for p in part: seen[p] = True
+    for p, c in color.items():
+        if seen[p]: vol[p] = len(cols); cols.append(tuple(np.clip(c, 0, 255).astype(int))); glows.append(False); n += 1
+        else: vol[p] = -1
+    return n
+
+
+def paint_facing(vol, cols, glows, P, nz, ny, y0, cx, sq, jtop, side=True, far=90):
+    """Paint every voxel that the front, back, right or left picture sees with the color of the picture that faces it
+    most squarely (the normal of the blurred shape), among the pictures that see it. The left side is the side picture
+    mirrored. A voxel a picture does not see (the chest behind a hanging arm, seen from the front) never takes that
+    picture's color: painting the front half of each rod from the front picture had given the side of the chest the
+    arm's color. Faces seen from the side take the side picture's color with side_paint's fix for arms. Glowing voxels
+    keep their color. Returns how many voxels were painted."""
+    occ = vol >= 0; nx, nyv = normals(occ); FL, FH, FW = vol.shape
+    best, front = {}, set()
+    def see(t, w, c):
+        if c[0] == 'c': front.add(t)
+        if not glows[t] and (t not in best or w > best[t][0]): best[t] = (w, c)
+    scol = P['scol']; pick = side_picker(vol, cols, scol, jtop, far) if side and scol is not None else None
+    for z in range(nz):
+        j = nz - 1 - z
+        for y in range(FH):
+            i = ny - 1 - (y - y0)
+            if not 0 <= i < ny: continue
+            xs = np.nonzero(occ[z, y])[0]
+            if not len(xs): continue
+            if P['fsol'][j, i]: x = xs[-1]; see(vol[z, y, x], nx[z, y, x], ('c', P['fcol'][j, i]))
+            if P['bsol'][j, i]: x = xs[0]; see(vol[z, y, x], -nx[z, y, x], ('c', P['bcol'][j, i]))
+        if not pick: continue
+        for x in range(FW):
+            kk = int(round(scol['c_leg'] - (x - cx) / sq))
+            if not (0 <= kk < scol['nsx'] and scol['solid'][j, kk]): continue
+            ys = np.nonzero(occ[z, :, x])[0]
+            if not len(ys): continue
+            for y, w in ((ys[-1], nyv[z, ys[-1], x]), (ys[0], -nyv[z, ys[0], x])):
+                see(vol[z, y, x], w, ('s', (z, y, j, scol['col'][j, kk])))
+    for t, (w, (how, c)) in best.items():
+        if how == 'c': cols[t] = tuple(np.clip(c, 0, 255).astype(int))
+        elif t in front: cols[t] = pick(*c)   # also seen from the front or back: an arm's edge keeps the arm's colors
+        else: cols[t] = tuple(np.clip(c[3], 0, 255).astype(int))
+    return len(best)
 
 
 def build(cfg):
@@ -538,7 +652,12 @@ def build(cfg):
                     if 0 <= kk < scol['nsx'] and scol['ok'][j, kk]: c = tuple(np.clip(scol['col'][j, kk], 0, 255).astype(int))
                 if gl and kind in GLOWC: c = GLOWC[kind]
                 vol[z, y, x] = len(cols); cols.append(c); glows.append(gl)
-    if scol is not None and B['side_paint'] and cols: side_paint(vol, cols, glows, scol, nz, cx, sq, jtop)
+    if scol is not None and B['side_rods'] and cols: side_rods(vol, cols, glows, scol, occ, nz, ny, y0, cx, sq, B['round'], hands and hands['hands'])
+    if B['paint'] == 'facing' and cols:
+        P = dict(fcol=fcol, bcol=bcol, scol=scol, fsol=fa[..., 3] > 150, bsol=(ba[..., 3] > 150) | ((ba[..., 3] <= 60) & (fa[..., 3] > 150)))
+        paint_facing(vol, cols, glows, P, nz, ny, y0, cx, sq, jtop, side=B['side_paint'])
+    elif B['paint'] != 'halves': sys.exit(f'{cfg["name"]}: "paint" must be facing or halves, not {B["paint"]!r}')
+    elif scol is not None and B['side_paint'] and cols: side_paint(vol, cols, glows, scol, nz, cx, sq, jtop)
     cols = np.array(cols, np.uint8); glows = np.array(glows)
     pal, lut = [], np.zeros(len(cols), np.int32)
     for flag, n in ((False, B['colors']), (True, 6)):
