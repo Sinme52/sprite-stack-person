@@ -37,6 +37,8 @@ DEFAULTS = {
         'glow': 'none',           # none | eyes (red) | eyes_y (yellow) | lava (orange cracks) | lamp (a warm light high up)
         'squeeze': True,          # a figure wider than the box is narrowed (and made thinner) to fit
         'doll_arms': True,        # arms raised above the shoulders (and items held there) are placed where the mannequin has them
+        'doll_reach': True,       # arms stretched forward (a zombie's reach) are rebuilt as round rods where the mannequin has them
+        'reach_radius': 2.3,      # their thickness (half, in voxels, for a figure 50 layers tall)
     },
 }
 

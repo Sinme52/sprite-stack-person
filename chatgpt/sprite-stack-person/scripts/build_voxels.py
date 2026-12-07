@@ -30,6 +30,8 @@ How it works: each pixel of the front picture becomes a rod from the front to th
     takes the side picture's color (so an arm reaching forward is not painted with the color of the fist at its tip).
     "paint": "halves" is the older way: the front half of each rod from the front picture, the back half from the
     back picture, then the faces that look sideways from the side picture ("side_paint").
+  - Arms the mannequin stretches forward are rebuilt as round rods from the chest to the hand ("doll_reach").
+  - Held items ("props") can be swapped for ready-made voxels cut from another model.json.
   - Where the mannequin's lines of sight pass through an arm and then the chest, a gap is kept between them
     (from the shoulders down: the head is left alone).
 Needs Python 3, Pillow, numpy.
@@ -395,6 +397,123 @@ def doll_arms(D, occ, ma=0.7, mt=1.0):
     return grow
 
 
+def doll_reach(D, vol, cols, glows, scol, fcol, occ, nz, ny, y0, cx, sq, radius):
+    """Arms that the mannequin stretches forward (a zombie's reach, a guard aiming), rebuilt as round rods.
+    Seen from the front, such an arm is only a hand and a cuff, as wide as the hand: the side picture's outline (and
+    side_rods) stretched that width out to the hand's depth, and the arm became a flat board, widest at the hand.
+    For each arm whose hand is in front of its shoulder by 4 voxels or more (and not raised above it: doll_arms), the
+    voxels in front of the chest on that side, at the arm's height, are taken away and replaced by a rod `radius`
+    voxels thick (scaled with the figure's height, 50 layers = 1) from the chest to the hand, where the mannequin has
+    them. The hand hangs down as far as the front picture shows it below the rod (at most a rod's width more).
+    The inside takes the side picture's color where it sees the arm (the sleeve), else the front picture's; the faces
+    are painted afterwards like the rest (the hand's front from the front picture, the sleeve from the side picture).
+    Returns the number of arms rebuilt."""
+    R = D.R
+    FL, FH, FW = vol.shape
+    r = radius * nz / 50
+    done = 0
+    for side in ('left', 'right'):
+        H = R['hands'][side]; S = R.get('shoulders', {}).get(side)
+        if S and H['v'] < S['v'] - D.vox: continue   # raised: doll_arms looks after it
+        xh = D.X(H['f']); ih, jh = D.cols(H)
+        zh, yh = nz - jh, y0 + (ny - ih)
+        if S: i_s, js = D.cols(S); zs, ys = nz - js, y0 + (ny - i_s)
+        else: zs, ys = zh, yh   # older rays.json without shoulders: start level with the hand, then from the voxels
+        mid = y0 + ny / 2
+        out = (lambda y: y < mid) if yh < mid else (lambda y: y >= mid)   # this arm's half of the box
+        # the chest's front: the front of the body on this side, a little below the arm
+        zlo = int(min(zh, zs) - 2 * r)
+        half = np.array([out(y) for y in range(FH)])
+        fr = [int(np.nonzero((vol[z][half] >= 0).any(0))[0].max()) for z in range(max(0, zlo - 8), max(0, zlo - 2))
+              if (vol[z][half] >= 0).any()]
+        if not fr: continue
+        x0 = int(np.median(fr)) + 1
+        if xh - x0 < 4: continue   # not stretched forward
+        if not S:   # the arm's root: the middle of what the pictures put just in front of the chest, on this side, at the arm's height
+            zz, yv = np.nonzero((vol[max(0, int(zh - 2 * r)):int(zh + 2 * r) + 1, :, x0:x0 + 2] >= 0).any(2))
+            keep = [n for n in range(len(yv)) if out(yv[n])]
+            if keep: zs, ys = zz[keep].mean() + max(0, int(zh - 2 * r)), yv[keep].mean()
+        # the hand hangs down as far as the front picture shows it under the rod
+        ic, jd = int(round(ih - 0.5)), int(round(jh))
+        while 0 <= ic < ny and jd + 1 < nz and occ[jd + 1, ic] and jd + 1 - jh < 3 * r: jd += 1
+        droop = min(max(0.0, jd - jh - r), r + 1)
+        z0, z1 = int(np.floor(min(zh, zs) - r - droop - 1)), int(np.ceil(max(zh, zs) + r + 1))
+        for z in range(max(0, z0), min(FL, z1 + 1)):
+            for y in range(FH):
+                if out(y): vol[z, y, x0:] = -1
+        xe = int(round(xh))
+        for x in range(x0, min(FW, xe + 1)):
+            t = (x - x0) / max(1, xe - x0)
+            cz, cy = zs + (zh - zs) * t, ys + (yh - ys) * t
+            hang = droop if x >= xe - max(1, int(r)) else 0
+            for z in range(int(np.floor(cz - r - hang)), int(np.ceil(cz + r)) + 1):
+                for y in range(int(np.floor(cy - r)), int(np.ceil(cy + r)) + 1):
+                    dz = z - cz if z >= cz else min(0.0, z - cz + hang)
+                    if dz * dz + (y - cy) ** 2 > r * r + 0.3 or not (0 <= z < FL and 0 <= y < FH and out(y)): continue
+                    j = nz - 1 - z; c = None
+                    if scol is not None and 0 <= j < nz:
+                        kk = int(round(scol['c_leg'] - (x - cx) / sq))
+                        if 0 <= kk < scol['nsx'] and scol['solid'][j, kk]: c = scol['col'][j, kk]
+                    if c is None:
+                        i = int(np.clip(round(y0 + ny - 1 - y), 0, ny - 1)); c = fcol[int(np.clip(j, 0, nz - 1)), i]
+                    vol[z, y, x] = len(cols); cols.append(tuple(np.clip(c, 0, 255).astype(int))); glows.append(False)
+        done += 1
+    return done
+
+
+def load_prop(spec, base):
+    """A held item for "props": voxels cut from a model.json (this skill's format), as [(x, y, z, [r, g, b, glow])], with
+    its grip point. spec: model (path, from the character file's folder), box ([[x0, x1], [y0, y1], [z0, z1]], inclusive,
+    default all), mirror (swap left and right), grip ([x, y, z] in the model; default the top middle)."""
+    m = json.load(open(Path(base) / spec['model']))
+    a = np.frombuffer(base64.b64decode(m['data']), np.uint8).reshape(m['l'], m['h'], m['w'])
+    (x0, x1), (y0, y1), (z0, z1) = spec.get('box') or [[0, m['w'] - 1], [0, m['h'] - 1], [0, m['l'] - 1]]
+    vox = [(x, y, z, m['pal'][a[z, y, x] - 1]) for z in range(z0, z1 + 1) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)
+           if 0 <= z < m['l'] and 0 <= y < m['h'] and 0 <= x < m['w'] and a[z, y, x]]
+    if not vox: raise ValueError(f'props: nothing in {spec["model"]} inside {spec.get("box")}')
+    P = np.array([v[:3] for v in vox], float)
+    top = P[P[:, 2] == P[:, 2].max()]
+    grip = np.array(spec.get('grip') or [top[:, 0].mean(), top[:, 1].mean(), P[:, 2].max()], float)
+    if spec.get('mirror'):
+        vox = [(x, 2 * grip[1] - y, z, c) for x, y, z, c in vox]
+    return vox, grip
+
+
+def apply_props(data, pal, info, props, base):
+    """Held items ("props"): take away what the pictures made of an item in the hand, and put a ready-made item there.
+    An item drawn in the pictures (a lantern) is built from the pictures alone and comes out rough, smeared into the
+    face or the hood. Each entry: hand ("left" or "right"), model / box / mirror / grip (load_prop), offset ([x, y, z]
+    from the hand to the grip, default [0, 0, -2]: just under the hand), clear (voxels around the new item that are
+    taken away first, and every glowing voxel there, default 3; the hand itself (above the grip) is kept).
+    The hand is the middle of the voxels around info["hands"]. Returns the new data and palette."""
+    data = data.copy(); pal = [list(p) for p in pal]; FL, FH, FW = data.shape
+    for spec in props:
+        vox, grip = load_prop(spec, base)
+        k = {'left': 0, 'right': 1}[spec.get('hand', 'right')]
+        hx, hy, hz = info['hands'][k]
+        zz, yy, xx = np.nonzero(data[max(0, int(hz) - 2):int(hz) + 4, max(0, int(round(hy)) - 2):int(round(hy)) + 3])
+        if len(xx): hand = np.array([xx.mean(), yy.mean() + max(0, int(round(hy)) - 2), zz.mean() + max(0, int(hz) - 2)])
+        else: hand = np.array([hx, hy, hz], float)
+        to = hand + np.array(spec.get('offset', [0, 0, -2]), float) - grip
+        placed = [(int(round(x + to[0])), int(round(y + to[1])), int(round(z + to[2])), c) for x, y, z, c in vox]
+        P = np.array([p[:3] for p in placed]); cl = spec.get('clear', 3)
+        (x0, y0, z0), (x1, y1, z1) = P.min(0) - cl, P.max(0) + cl
+        ztop = int(round(hand[2] + spec.get('offset', [0, 0, -2])[2]))   # the hand above the grip stays
+        glow = {t + 1 for t, p in enumerate(pal) if p[3]}
+        for z in range(max(0, z0), min(FL, z1 + 1)):
+            for y in range(max(0, y0), min(FH, y1 + 1)):
+                for x in range(max(0, x0), min(FW, x1 + 1)):
+                    if data[z, y, x] and (z <= ztop or data[z, y, x] in glow): data[z, y, x] = 0
+        for x, y, z, c in placed:
+            if not (0 <= x < FW and 0 <= y < FH and 0 <= z < FL): continue
+            c = [int(v) for v in c[:3]] + [1 if c[3] else 0]
+            if c not in pal:
+                if len(pal) >= 255: c = min(pal, key=lambda p: sum((p[n] - c[n]) ** 2 for n in range(3)) + 1e6 * (p[3] != c[3]))
+                else: pal.append(c)
+            data[z, y, x] = pal.index(c) + 1
+    return data, pal
+
+
 def side_paint(vol, cols, glows, scol, nz, cx, sq, jtop, far=90):
     """Paint the faces that look to the left or right with the side picture's colors.
     The front half of a rod is painted from the front picture and the back half from the back picture, so the voxels
@@ -618,7 +737,7 @@ def build(cfg):
             m = 2; j0, j1, i0, i1 = max(0, gj.min() - m), min(nz, gj.max() + m + 1), max(0, gi.min() - m), min(ny, gi.max() + m + 1)
             half = (i1 - i0) * 0.45; XF[j0:j1, i0:i1] = cx + half; XB[j0:j1, i0:i1] = cx - half
     if sq < 1: XF, XB = cx + (XF - cx) * sq, cx + (XB - cx) * sq
-    allow, hands, arms = None, None, {}
+    allow, hands, arms, D = None, None, {}, None
     jtop = int(0.3 * nz)   # the first row below the shoulders (side_paint)
     if (d / 'doll' / 'rays.json').exists():
         D = Doll(d, fbox, nz, ny, cx, sq); allow, hands = doll_allow(D), D.where()
@@ -655,6 +774,7 @@ def build(cfg):
                 if gl and kind in GLOWC: c = GLOWC[kind]
                 vol[z, y, x] = len(cols); cols.append(c); glows.append(gl)
     if scol is not None and B['side_rods'] and cols: side_rods(vol, cols, glows, scol, occ, nz, ny, y0, cx, sq, B['round'], hands and hands['hands'])
+    if D is not None and B['doll_reach'] and cols: doll_reach(D, vol, cols, glows, scol, fcol, occ, nz, ny, y0, cx, sq, B['reach_radius'])
     if B['paint'] == 'facing' and cols:
         P = dict(fcol=fcol, bcol=bcol, scol=scol, fsol=fa[..., 3] > 150, bsol=(ba[..., 3] > 150) | ((ba[..., 3] <= 60) & (fa[..., 3] > 150)))
         paint_facing(vol, cols, glows, P, nz, ny, y0, cx, sq, jtop, side=B['side_paint'])
@@ -686,6 +806,12 @@ def build(cfg):
         H = hands['hands']; info['hands'] = [at(h) for h in H]
         info['hand'] = at(((H[0][0] + H[1][0]) / 2, (H[0][1] + H[1][1]) / 2))
         if hands['shoulders']: info['shoulders'] = [at(h, False) for h in hands['shoulders']]
+    if cfg.get('props'):
+        if not hands: sys.exit(f'{cfg["name"]}: "props" needs the hands (doll/rays.json)')
+        data, pal = apply_props(data, pal, info, cfg['props'], cfg['config_dir'])
+        info['pal'] = pal; info['data'] = base64.b64encode(data.tobytes()).decode(); m = data > 0
+        gz, gy, gx = np.nonzero(np.isin(data, [t + 1 for t, p in enumerate(pal) if p[3]]))
+        if len(gx): info['lamp'] = [round(float(gx.mean()), 2), round(float(gy.mean()), 2), round(float(gz.mean()), 2)]
     (d / 'model.json').write_text(json.dumps(info, separators=(',', ':')))
     write_pictures(d, data, pal)
     print(f'{cfg["name"]}: {nz} layers tall, {ny} wide, {len(pal)} colors, {int(m.sum())} voxels, legs {leg} layers -> {d / "model.json"}')
