@@ -30,7 +30,7 @@ How it works: each pixel of the front picture becomes a rod from the front to th
     takes the side picture's color (so an arm reaching forward is not painted with the color of the fist at its tip).
     "paint": "halves" is the older way: the front half of each rod from the front picture, the back half from the
     back picture, then the faces that look sideways from the side picture ("side_paint").
-  - Arms the mannequin stretches forward are rebuilt as round rods from the chest to the hand ("doll_reach").
+  - With "doll_reach" on (for a zombie's reach), arms the mannequin stretches forward are rebuilt as round rods from the chest to the hand.
   - Held items ("props") can be swapped for ready-made voxels cut from another model.json.
   - Where the mannequin's lines of sight pass through an arm and then the chest, a gap is kept between them
     (from the shoulders down: the head is left alone).
