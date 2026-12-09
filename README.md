@@ -91,6 +91,23 @@ Everything goes into `./sprite-stack-out/<name>/`:
 
 In `slices.png`, each slice is seen from above: columns are left-right as seen from the front, rows are front-back with the **front at the bottom**. Drawn unrotated, the figure faces down the screen.
 
+## Edit by hand
+
+Some things are easier to fix by hand than by rebuilding: a stray blob, a wrong color, an item to hold. Open the voxel editor in your browser:
+
+```bash
+python3 sprite-stack-person/scripts/edit_model.py sprite-stack-out/firefighter
+```
+
+It starts a small server on this computer only (127.0.0.1) and opens the editor. In it you can:
+
+- cut the figure into slices from the top, the front or the right side, and move through them; draw, paint (recolor only), erase, fill, draw boxes and pick colors, with a brush size, a depth (how many slices back) and a left-right mirror
+- see the stacked figure all the time, the way a game draws it, and turn it; highlight the slice or hide what is in front of it
+- add another `model.json` as a part (a sword, a hat, another figure), place it (or snap it to the hands) and merge it in; the frame grows to fit
+- undo and redo, change the frame size, shrink the frame to the contents
+
+Saving rewrites the same `model.json` and redraws `slices.png`, `views.png` and `turntable.png`; the first save keeps the original as `model.orig.json`. Running `build_voxels.py` again rebuilds from the pictures and drops hand edits, so tune `build` first. `editor/editor.html` also opens without the server: load files with the open button and save by download.
+
 ## Depth
 
 How the front and back surfaces are shaped. Set `"depth"` in the character file, or pass `--depth` to both scripts (the command line wins).
