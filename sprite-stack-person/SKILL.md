@@ -1,6 +1,6 @@
 ---
 name: sprite-stack-person
-description: 人物キャラクタを、Sprite Stacking（輪切りの絵を少しずつずらして積み、立体に見せる描き方）用のボクセル人形にする。文章の説明か 1 枚の絵から、pose-doll スキルと gpt-image スキルで「前・右横・後ろの絵」をそろえて描き、それを組み立てて、輪切りの絵（slices.png）とボクセルのデータ（model.json）を書き出す。「Sprite Stacking のキャラを作って」「スプライトスタックの人物」「ボクセルの人物を絵から作って」「輪切りの絵にして」「この人を 2.5D のゲームに出したい」と言われたら使う。Use this skill to turn a character (a text description or one picture) into a voxel figure for sprite stacking: it draws matched front / side / back views with the pose-doll and gpt-image skills, builds voxels from them (depth optional: none, the mannequin's, or a depth model's), and writes a slice sheet (slices.png) and voxel data (model.json).
+description: 人物キャラクタを、Sprite Stacking（輪切りの絵を少しずつずらして積み、立体に見せる描き方）用のボクセル人形にする。文章の説明か 1 枚の絵から、pose-doll スキルと gpt-image スキルで「前・右横・後ろの絵」をそろえて描き、それを組み立てて、輪切りの絵（slices.png）とボクセルのデータ（model.json）を書き出す。「Sprite Stacking のキャラを作って」「スプライトスタックの人物」「ボクセルの人物を絵から作って」「輪切りの絵にして」「この人を 2.5D のゲームに出したい」と言われたら使う。できた人形を手で直す編集画面（輪切りで描く・消す・塗る、別の人形や持ち物との合体、元に戻す）もある。「ボクセルを手で直したい」「model.json を編集したい」と言われたときも使う。Use this skill to turn a character (a text description or one picture) into a voxel figure for sprite stacking: it draws matched front / side / back views with the pose-doll and gpt-image skills, builds voxels from them (depth optional: none, the mannequin's, or a depth model's), and writes a slice sheet (slices.png) and voxel data (model.json). It also has a browser editor to fix a figure by hand: draw, erase and paint slice by slice from any side, merge in another model or a held item, undo and redo.
 ---
 
 # sprite-stack-person：人物を Sprite Stacking 用のボクセルにする
@@ -160,6 +160,25 @@ python3 $SKILL/scripts/build_voxels.py firefighter.json
 | `grip` | 上の端の真ん中 | 持ち物の握る所 `[x, y, z]`（`model` の中の位置） |
 | `offset` | `[0, 0, -2]` | 手から握る所までのずれ（既定は手のすぐ下に下げる） |
 | `clear` | 3 | 新しい持ち物のまわりで、先に取り除く幅（絵から組んだ持ち物と、その範囲の光る所）。握る所より上の手は残す |
+
+### 6. 手で直す（ボクセルの編集画面）
+
+組み立て直しでは直らない所（色の抜け、余計なかけら、足したい持ち物）は、ブラウザの編集画面で直す。本人が「手で直したい」「model.json を編集したい」と言ったときも、これを開く。
+
+```bash
+python3 $SKILL/scripts/edit_model.py sprite-stack-out/firefighter
+```
+
+この PC の中だけで動く小さなサーバー（127.0.0.1）が立ち上がり、ブラウザで編集画面が開く。止めるまで動き続けるので、裏で動かし、表示された URL を本人に伝える。終わったら止める。
+
+- 輪切りを上から・前から・右横から選んで、1 枚ずつ描く。右には、ゲームと同じように輪切りを積んだ姿が常に出ていて、ドラッグで回せる。
+- 道具：置く、塗る（今あるボクセルの色だけ変える）、消す、塗りつぶし、四角、スポイト。太さ、奥行き（奥へ何枚に描くか）、左右対称。
+- 「部品を足す」で別の model.json を読み込み、位置を決めて合体する（はみ出たら枠を広げる）。「手の位置へ」で `hand` に合わせる。
+- 元に戻す、やり直す（⌘/Ctrl+Z、⇧+⌘/Ctrl+Z）。枠の大きさの変更、中身に合わせて詰める。
+- 保存すると、同じ場所の model.json を書き換え、slices.png・views.png・turntable.png も描き直す。最初の保存の前の model.json は `model.orig.json` として残す。「名前を付けて保存」は `sprite-stack-out/<名前>/model.json` に書く。
+
+手で直したあとに `build_voxels.py` を流すと、直した所は消える（絵から組み立て直すため）。組み立ての調整を先に済ませてから、手で直す。
+`--render model.json` は、ほかの方法で書き換えた model.json の絵だけを描き直す。編集画面（`editor/editor.html`）はサーバーなしでも直接開け、ファイルを開いて、ダウンロードで保存できる。
 
 ## データの形（model.json）
 

@@ -1,6 +1,6 @@
 ---
 name: sprite-stack-person
-description: 人物の説明や画像からSprite Stacking用のボクセル人形を作る。Pose Dollで同じポーズの前・右横・後ろを描画し、ChatGPT/Codex内蔵の画像生成でキャラ画像をそろえ、輪切り画像slices.pngとmodel.jsonを出力する。「スプライトスタックの人物」「このキャラを2.5Dのゲームに出したい」「人物を輪切り画像にして」と頼まれたときに使う。
+description: 人物の説明や画像からSprite Stacking用のボクセル人形を作る。Pose Dollで同じポーズの前・右横・後ろを描画し、ChatGPT/Codex内蔵の画像生成でキャラ画像をそろえ、輪切り画像slices.pngとmodel.jsonを出力する。「スプライトスタックの人物」「このキャラを2.5Dのゲームに出したい」「人物を輪切り画像にして」と頼まれたときに使う。できた人形を手で直すブラウザの編集画面もあり、「ボクセルを手で直したい」「model.jsonを編集したい」ときにも使う。
 ---
 
 # 人物をSprite Stacking用のボクセルにする
@@ -86,6 +86,21 @@ python3 "$SKILL/scripts/build_voxels.py" firefighter.json
 | `review.json` | 輪郭IoUと目視確認対象 |
 
 画像生成結果はツールの正式な表示方法で返す。PNG・JSONなどの成果物の保存と共有には実行環境の手順を使う。画像生成・描画・組み立てのどこまで検証できたかを区別して報告する。
+
+## 4. 手で直す
+
+組み立て直しでは直らない所は、ブラウザの編集画面で直す。本人が「手で直したい」「model.json を編集したい」と言ったときも開く。
+
+```bash
+python3 "$SKILL/scripts/edit_model.py" sprite-stack-out/firefighter
+```
+
+127.0.0.1 だけで動くサーバーが立ち上がり、ブラウザで編集画面が開く。裏で動かし、表示されたURLを本人に伝え、終わったら止める。
+
+- 上から・前から・右横からの輪切りを1枚ずつ編集する（置く・塗る・消す・塗りつぶし・四角・スポイト、太さ、奥行き、左右対称）。積んだ姿は右に常に出て、回せる。
+- 「部品を足す」で別のmodel.jsonを合体する。元に戻す・やり直す、枠の大きさの変更もできる。
+- 保存すると同じmodel.jsonを書き換え、slices.png・views.png・turntable.pngも描き直す。最初の元は `model.orig.json` に残る。
+- このあと `build_voxels.py` を流すと手で直した所は消える。組み立ての調整を先に済ませる。
 
 ## 深度を選ぶ
 
